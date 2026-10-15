@@ -1,0 +1,87 @@
+# PostgreSQL and Vercel preparation (not deployed)
+
+The repository is prepared for deployment, but no Vercel project is connected or
+deployed by this change. Finish team review before connecting Git integration:
+Vercel normally builds deployments when connected branches change.
+
+## Storage and permissions
+
+Local development still defaults to SQLite. Setting `DATABASE_URL` selects
+PostgreSQL for both system data and tester sessions/reports. On Vercel this
+variable is mandatory. The application never creates PostgreSQL tables.
+
+Provision a dedicated managed PostgreSQL database. Require TLS using the
+provider's connection settings (typically `sslmode=require`, or `verify-full`
+with the provider CA). Use a direct owner connection for setup; use a provider
+pooled application connection for runtime if available. Never share Team 7's
+database. Preview deployments should have a separate database from production.
+
+Set `ADMIN_DATABASE_URL` and `DATABASE_URL` in a local setup shell, then run:
+
+```powershell
+python scripts/setup_db.py
+python scripts/setup_db.py --check-only
+```
+
+The script creates the `tracer` schema, records schema version 1, and creates the
+application login if absent. The owner must be permitted to create roles and
+tables. Existing app credentials are verified, not silently rotated. Environment
+variables are read directly; `.env.example` is documentation, not auto-loaded.
+Existing SQLite records are not imported or deleted; retain the SQLite file if
+you need historical local runs. This is an initial PostgreSQL schema migration.
+Future schema changes require another reviewed versioned migration.
+
+The app role receives SELECT/INSERT/UPDATE on runs, incidents and tester sessions;
+audit receives SELECT/INSERT only. It cannot DELETE/TRUNCATE project tables,
+create tables in `tracer`/`public`, or update schema versions. Audit triggers also
+reject UPDATE/DELETE/TRUNCATE. A trigger rejects updates to finalized tester
+sessions. Evidence is embedded in incident JSON, so database privileges cannot
+separately protect individual evidence fields; the API controls those changes.
+Owner access can change protections and must stay outside the running service.
+
+The setup command verifies effective privileges, role attributes, memberships,
+ownership and app login. A failure after setup commits can mean app credentials
+or connectivity failed; resolve configuration and rerun `--check-only`. A failed
+transaction before commit rolls back the schema/grant changes.
+
+## Concurrency and tests
+
+Short PostgreSQL operations acquire one transaction-scoped advisory lock, matching
+the existing SQLite serialization guarantee across server instances. No lock is
+held during outgoing HTTP calls. This favors classroom correctness over high
+throughput. A database statement timeout bounds lock waits.
+
+CI starts an isolated PostgreSQL service, runs setup twice and permission checks,
+then exercises the full black-box suite against the PostgreSQL-backed app plus
+cross-instance duplicate setup and database protection checks. To run those tests
+locally, point `TRACER_TEST_DATABASE_URL` at a disposable, initialized database:
+
+```powershell
+python -m pytest tests/test_postgres.py -q
+```
+
+## Vercel settings to apply later
+
+- Import `roshpat/ece30861-team10-tracer` only after team review; repository root
+  is the project root (the local `tracer-phase3` directory).
+- FastAPI entrypoint: `server.py`, exposing `/system`, `/tester`, and `/health`.
+- Python 3.12; dependencies come from `requirements.txt`.
+- Set `DATABASE_URL` to the restricted app connection. Never set
+  `ADMIN_DATABASE_URL` in the runtime or build environment.
+- Enable Fluid Compute and confirm the project accepts the configured 180-second
+  function duration. Suite timeout is 120 seconds; registered run limit is 130.
+- Set `TRACER_APPROVED_TARGETS` to your and Team 7's actual system URLs before
+  exposing the tester. Project calls use 10-second timeouts without retries.
+- Make cross-team endpoints reachable without an interactive Vercel login.
+- Verify health, both OpenAPI/docs endpoints, and both cross-team directions.
+  Restart/redeploy between setup and run/report to verify persistence.
+
+The tester currently executes inside the run request. Its shielded asyncio task
+survives caller cancellation only while that instance remains alive; it is not a
+durable job queue. A hard termination can leave status `running` and report lookup
+409 indefinitely. Do not retry that session's run: preserve its partial report in
+the database and create a new session. Validate this operational limitation with
+the pod before registration; durable crash recovery is future work.
+
+References: https://vercel.com/docs/frameworks/backend/fastapi and
+https://vercel.com/docs/functions/configuring-functions/duration

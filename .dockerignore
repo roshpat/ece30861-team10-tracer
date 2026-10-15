@@ -1,5 +1,9 @@
 .git
 .venv
+.test-venv
+.env
+.env.*
+.vercel
 __pycache__
 *.pyc
 data

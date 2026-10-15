@@ -1,4 +1,4 @@
-"""SQLite adapter. Mutations and their audit entries share a transaction."""
+"""SQLite development storage and PostgreSQL deployment storage."""
 import json
 import sqlite3
 from contextlib import contextmanager
@@ -8,6 +8,10 @@ from pathlib import Path
 class Store:
     def __init__(self, path):
         self.path = str(path)
+        self.postgres = self.path.startswith(('postgresql://', 'postgres://'))
+        if self.postgres:
+            # Schema changes belong to the owner-only setup command, never runtime.
+            return
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
             db.executescript('''
@@ -29,6 +33,11 @@ class Store:
             ''')
 
     def connect(self):
+        if self.postgres:
+            import psycopg
+            from psycopg.rows import dict_row
+            return psycopg.connect(self.path, row_factory=dict_row, connect_timeout=10,
+                                   options='-c search_path=tracer,pg_catalog -c statement_timeout=10000')
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
         db.row_factory = sqlite3.Row
         return db
@@ -37,14 +46,24 @@ class Store:
     def transaction(self):
         db = self.connect()
         try:
-            db.execute('BEGIN IMMEDIATE')
-            yield db
+            if self.postgres:
+                # Same serialization guarantee as SQLite BEGIN IMMEDIATE, across
+                # processes/instances. Held only for short DB operations, never HTTP.
+                db.execute('SELECT pg_advisory_xact_lock(3086110)')
+                yield PostgresTransaction(db)
+            else:
+                db.execute('BEGIN IMMEDIATE')
+                yield db
             db.commit()
         except BaseException:
             db.rollback()
             raise
         finally:
             db.close()
+
+    def check(self):
+        with self.transaction() as db:
+            db.execute('SELECT id FROM runs LIMIT 1').fetchone()
 
     @staticmethod
     def run(db, sid):
@@ -71,3 +90,13 @@ class Store:
             'audit': [json.loads(r['data']) for r in db.execute(
                 'SELECT data FROM audit WHERE run_id=? ORDER BY seq', (sid,))],
         }
+
+
+class PostgresTransaction:
+    """Translate this adapter's fixed SQL placeholders; values remain parameterized."""
+
+    def __init__(self, connection):
+        self.connection = connection
+
+    def execute(self, statement, params=()):
+        return self.connection.execute(statement.replace('?', '%s'), params)

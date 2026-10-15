@@ -1,5 +1,9 @@
 # Tracer Phase 3
 
+PostgreSQL deployment support and owner-only schema/permission tooling are now
+available. See [PostgreSQL and Vercel preparation](docs/vercel-preparation.md).
+Vercel has not been connected or deployed. Local SQLite remains available.
+
 Runnable system API plus standardized tester API, based on the supplied Phase 2 Tracer_V1 1.0.0 contract and the class Cross-team Testing Interface. The Phase 2 attachment was an OpenAPI contract, not the existing Python repository. This package implements that contract's Phase 3 subset; it is not a patch against unseen source files.
 
 ## Start locally (Python 3.12)
@@ -117,7 +121,7 @@ Use a persistent volume/disk for `/data` and a host supporting a long HTTP reque
 
 Register system setup limit 20 seconds, tester setup limit 20 seconds, and tester run limit 130 seconds for the default configuration; caller timeout should exceed these limits. Project request timeout is 10 seconds, no retries. Server/proxy hosting must allow those limits. Request cancellation does not trigger a repeat: suite task is retained independently and stores its report. A process crash may leave no final report; start a new session to repeat.
 
-SQLite is the runnable reference storage adapter; your Phase 2 design proposed PostgreSQL. Integrate `store.py` with your existing database if retaining that architecture. No credentials are embedded. This service implements the assignment's test identity convention, not production authentication, and uses synthetic evidence only.
+SQLite is the local development adapter; `DATABASE_URL` selects PostgreSQL for deployment. Run the owner-only setup tool before starting with PostgreSQL. No credentials are embedded. This service implements the assignment's test identity convention, not production authentication, and uses synthetic evidence only.
 
 ## Files and integration
 
