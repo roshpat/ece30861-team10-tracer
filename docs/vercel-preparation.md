@@ -1,7 +1,7 @@
 # PostgreSQL and Vercel preparation (not deployed)
 
 The repository is prepared for deployment, but no Vercel project is connected or
-deployed by this change. Finish team review before connecting Git integration:
+deployed by this change. Finish release review before connecting Git integration:
 Vercel normally builds deployments when connected branches change.
 
 ## Storage and permissions
@@ -13,8 +13,8 @@ variable is mandatory. The application never creates PostgreSQL tables.
 Provision a dedicated managed PostgreSQL database. Require TLS using the
 provider's connection settings (typically `sslmode=require`, or `verify-full`
 with the provider CA). Use a direct owner connection for setup; use a provider
-pooled application connection for runtime if available. Never share Team 7's
-database. Preview deployments should have a separate database from production.
+pooled application connection for runtime if available. Use a dedicated database.
+Preview deployments should have a separate database from production.
 
 Set `ADMIN_DATABASE_URL` and `DATABASE_URL` in a local setup shell, then run:
 
@@ -48,7 +48,7 @@ transaction before commit rolls back the schema/grant changes.
 
 Short PostgreSQL operations acquire one transaction-scoped advisory lock, matching
 the existing SQLite serialization guarantee across server instances. No lock is
-held during outgoing HTTP calls. This favors classroom correctness over high
+held during outgoing HTTP calls. This favors transactional correctness over high
 throughput. A database statement timeout bounds lock waits.
 
 CI starts an isolated PostgreSQL service, runs setup twice and permission checks,
@@ -62,7 +62,7 @@ python -m pytest tests/test_postgres.py -q
 
 ## Vercel settings to apply later
 
-- Import `roshpat/ece30861-team10-tracer` only after team review; repository root
+- Import the repository only after release review; repository root
   is the project root (the local `tracer-phase3` directory).
 - FastAPI entrypoint: `server.py`, exposing `/system`, `/tester`, and `/health`.
 - Python 3.12; dependencies come from `requirements.txt`.
@@ -70,18 +70,18 @@ python -m pytest tests/test_postgres.py -q
   `ADMIN_DATABASE_URL` in the runtime or build environment.
 - Enable Fluid Compute and confirm the project accepts the configured 180-second
   function duration. Suite timeout is 120 seconds; registered run limit is 130.
-- Set `TRACER_APPROVED_TARGETS` to your and Team 7's actual system URLs before
+- Set `TRACER_APPROVED_TARGETS` to the authorized system URLs before
   exposing the tester. Project calls use 10-second timeouts without retries.
-- Make cross-team endpoints reachable without an interactive Vercel login.
-- Verify health, both OpenAPI/docs endpoints, and both cross-team directions.
+- Make testing endpoints reachable without an interactive Vercel login.
+- Verify health, both OpenAPI/docs endpoints, and both testing directions.
   Restart/redeploy between setup and run/report to verify persistence.
 
 The tester currently executes inside the run request. Its shielded asyncio task
 survives caller cancellation only while that instance remains alive; it is not a
 durable job queue. A hard termination can leave status `running` and report lookup
 409 indefinitely. Do not retry that session's run: preserve its partial report in
-the database and create a new session. Validate this operational limitation with
-the pod before registration; durable crash recovery is future work.
+the database and create a new session. Durable crash recovery remains an
+operational improvement to address before relying on unattended runs.
 
 References: https://vercel.com/docs/frameworks/backend/fastapi and
 https://vercel.com/docs/functions/configuring-functions/duration

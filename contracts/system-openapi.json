@@ -2,13 +2,13 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Tracer Phase 3 System",
-    "version": "1.1.0-phase3-proposed",
-    "description": "Proposed Phase 3 pod profile, requiring pod agreement. Class test controls use tester-supplied session_id. Project identity uses X-Test-Run=session_id. Empty setup uses fixed 2026-10-05 UTC test clock and Domestic registrant. Runs are isolated and persistent. Phase 3 returns due_date:null and flags:[]; domestic Material uses 8-K Item 1.05, FPI Material uses 6-K. Determinations/transitions increment incident version; imports do not. Stale versions are accepted; optional REQ-21 absent. Only determination from UnderAssessment sets materiality. The five documented Phase 3 state edges apply; 33/49 transition pairs are in the Phase 3 suite. Deferred required operations are explicit 501 placeholders, not completed requirements. Error order: identity headers, session lookup, role, incident lookup, body, state. Forbidden methods return 405 after identity/role/incident checks; optional unimplemented routes return 501 before body validation. Control errors have message/source; project errors retain the Phase 2 Error schema. Record timestamps use real UTC server time. Code coverage is unavailable per session and reported as null/null with a basis. Snapshot/report and settings update are pod extensions. No real authentication. Never hard-delete incident/evidence/audit data."
+    "version": "1.1.0-phase3",
+    "description": "Agreed Phase 3 API contract. Test controls use tester-supplied session_id; project identity uses X-Test-Run=session_id. Empty setup uses the fixed 2026-10-05 UTC clock and Domestic registrant. Sessions are isolated and persistent. Phase 3 returns due_date:null and flags:[]; domestic Material uses 8-K Item 1.05, FPI Material uses 6-K. Determinations/transitions increment version; imports do not. Optional stale-version rejection is not enabled. Only determination from UnderAssessment writes materiality. The Phase 3 suite exercises 33/49 final workflow pairs. Deferred operations return 501. Error order: identity headers, session lookup, role, incident lookup, body, state. Forbidden methods return 405 after identity/role/incident checks; unavailable optional routes return 501 before body validation. Control errors use message/source; project errors use error/message/field. Record timestamps use real UTC. Per-session code coverage is unavailable and returned as null/null with a reason. Snapshot and settings endpoints are contract extensions. Identity headers are testing conventions, not production authentication. Incident, evidence, and audit records cannot be hard-deleted through the API."
   },
   "servers": [
     {
       "url": "/system",
-      "description": "Mounted system; example deployment: https://team-b.example.edu/system"
+      "description": "System base path"
     }
   ],
   "tags": [
@@ -104,7 +104,7 @@
     },
     "/test/report/{run_id}": {
       "get": {
-        "summary": "Pod extension: read run data snapshot",
+        "summary": "Read run data snapshot",
         "responses": {
           "200": {
             "description": "Successful response",
@@ -1030,7 +1030,7 @@
     },
     "/test/sessions/{session_id}/settings": {
       "patch": {
-        "summary": "Pod extension: update test clock/settings; registrant type is fixed",
+        "summary": "Update test clock/settings; registrant type is fixed",
         "responses": {
           "200": {
             "description": "Successful response",

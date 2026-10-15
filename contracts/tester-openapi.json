@@ -2,13 +2,13 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Tracer Phase 3 Tester",
-    "version": "1.1.0-phase3-proposed",
-    "description": "Class tester interface. One ordered suite per session. Store reports before returning; report lookup never reruns. Setup forwards system errors with original source/status/message. Completed suites return 200 even with failed tests. Aborts return 500 source tester with retrievable partial report. Coverage count relationships and result ID uniqueness are enforced by implementation/tests."
+    "version": "1.1.0-phase3",
+    "description": "Agreed tester interface. One ordered suite per session. Store reports before returning; report lookup never reruns. Setup forwards system errors with original source/status/message. Completed suites return 200 even with failed tests. Aborts return 500 source tester with retrievable partial report. Coverage count relationships and result ID uniqueness are enforced by implementation/tests."
   },
   "servers": [
     {
       "url": "/tester",
-      "description": "Mounted tester; example deployment: https://team-a.example.edu/tester"
+      "description": "Tester base path"
     }
   ],
   "paths": {
