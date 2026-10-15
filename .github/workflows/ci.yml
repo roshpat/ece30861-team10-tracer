@@ -23,3 +23,33 @@ jobs:
           fetch-depth: 0
       - name: Scan all git history for secrets
         run: docker run --rm -v "$PWD:/path" ghcr.io/gitleaks/gitleaks:latest git /path --log-opts="--all" --redact --exit-code 1
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      database:
+        image: postgres:17
+        env:
+          POSTGRES_USER: tracer_owner
+          POSTGRES_PASSWORD: ci-owner-only
+          POSTGRES_DB: tracer
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ADMIN_DATABASE_URL: postgresql://tracer_owner:ci-owner-only@localhost:5432/tracer
+      DATABASE_URL: postgresql://tracer_app:ci-app-only@localhost:5432/tracer
+      TRACER_TEST_DATABASE_URL: postgresql://tracer_app:ci-app-only@localhost:5432/tracer
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python scripts/setup_db.py
+      - run: python scripts/setup_db.py
+      - run: python scripts/setup_db.py --check-only
+      - run: python -m pytest tests/test_postgres.py -q
