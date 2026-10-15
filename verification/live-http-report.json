@@ -1,0 +1,88 @@
+{
+  "session_id": "c57ea63388ec4769baecfe6cfe7680e2",
+  "target_url": "http://127.0.0.1:8766/system",
+  "results": [
+    {
+      "test_id": "T-AC01",
+      "outcome": "pass",
+      "message": "All expected checks passed."
+    },
+    {
+      "test_id": "T-AC02",
+      "outcome": "pass",
+      "message": "All expected checks passed."
+    },
+    {
+      "test_id": "T-AC03",
+      "outcome": "pass",
+      "message": "All expected checks passed."
+    },
+    {
+      "test_id": "T-AC06",
+      "outcome": "pass",
+      "message": "All expected checks passed."
+    },
+    {
+      "test_id": "T-AC07",
+      "outcome": "pass",
+      "message": "All expected checks passed."
+    },
+    {
+      "test_id": "T-AC08",
+      "outcome": "pass",
+      "message": "All expected checks passed."
+    },
+    {
+      "test_id": "T-AC09-API",
+      "outcome": "pass",
+      "message": "All expected checks passed."
+    },
+    {
+      "test_id": "T-AC20",
+      "outcome": "pass",
+      "message": "All expected checks passed."
+    },
+    {
+      "test_id": "T-AC23-API",
+      "outcome": "pass",
+      "message": "All expected checks passed."
+    },
+    {
+      "test_id": "T-CONTROL",
+      "outcome": "pass",
+      "message": "All expected checks passed."
+    },
+    {
+      "test_id": "T-ROLES-HEADERS",
+      "outcome": "pass",
+      "message": "All expected checks passed."
+    },
+    {
+      "test_id": "T-TRANSITION-VALIDATION",
+      "outcome": "pass",
+      "message": "All expected checks passed."
+    },
+    {
+      "test_id": "T-OPTIONAL",
+      "outcome": "pass",
+      "message": "All expected checks passed."
+    }
+  ],
+  "coverage": {
+    "code": {
+      "covered": null,
+      "total": null,
+      "basis": "Source lines for this session; per-session target instrumentation unavailable"
+    },
+    "component": {
+      "covered": 5,
+      "total": 5,
+      "basis": "Phase 3 pod components: session_control, incident_storage, evidence_ingestion, workflow, audit"
+    },
+    "system": {
+      "covered": 9,
+      "total": 9,
+      "basis": "Phase 3 API acceptance criteria; at least one planned check attempted per AC; AC-06 partial (33/49); AC-09/23 API portions only"
+    }
+  }
+}

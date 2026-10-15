@@ -1,0 +1,478 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Tracer Phase 3 Tester",
+    "version": "1.1.0-phase3-proposed",
+    "description": "Class tester interface. One ordered suite per session. Store reports before returning; report lookup never reruns. Setup forwards system errors with original source/status/message. Completed suites return 200 even with failed tests. Aborts return 500 source tester with retrievable partial report. Coverage count relationships and result ID uniqueness are enforced by implementation/tests."
+  },
+  "servers": [
+    {
+      "url": "/tester",
+      "description": "Mounted tester; example deployment: https://team-a.example.edu/tester"
+    }
+  ],
+  "paths": {
+    "/test/setup": {
+      "post": {
+        "summary": "Create session and wait for target preparation",
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionId"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict or not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TesterSetupRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/test/run": {
+      "post": {
+        "summary": "Execute once, store and return the complete suite report",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuiteReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict or not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionId"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/test/report": {
+      "get": {
+        "summary": "Retrieve stored suite report; 409 before end",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuiteReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict or not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "SessionId": {
+        "type": "object",
+        "required": [
+          "session_id"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "TestControlError": {
+        "type": "object",
+        "required": [
+          "message",
+          "source"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "tester",
+              "system",
+              "communication",
+              "unknown"
+            ]
+          }
+        }
+      },
+      "CoverageMeasure": {
+        "type": "object",
+        "required": [
+          "covered",
+          "total",
+          "basis"
+        ],
+        "properties": {
+          "covered": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "basis": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "SystemCoverageReport": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "coverage"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "coverage": {
+            "type": "object",
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "$ref": "#/components/schemas/CoverageMeasure"
+              }
+            }
+          }
+        }
+      },
+      "SystemSetupRequest": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "setup"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "setup": {
+            "$ref": "#/components/schemas/SetupSettings"
+          }
+        }
+      },
+      "SetupSettings": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "test_now": {
+            "type": "string",
+            "format": "date-time",
+            "default": "2026-10-05T15:00:00Z"
+          },
+          "registrant_type": {
+            "type": "string",
+            "enum": [
+              "Domestic",
+              "FPI"
+            ],
+            "default": "Domestic"
+          },
+          "at_risk_threshold_days": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 7
+          },
+          "llm_base_url": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "SettingsUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "test_now": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "at_risk_threshold_days": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "llm_base_url": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "TesterSetupRequest": {
+        "type": "object",
+        "required": [
+          "target_url"
+        ],
+        "properties": {
+          "target_url": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "TestResult": {
+        "type": "object",
+        "required": [
+          "test_id",
+          "outcome",
+          "message"
+        ],
+        "properties": {
+          "test_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail",
+              "error",
+              "skip"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "tester",
+              "system",
+              "communication",
+              "unknown"
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "outcome": {
+                  "const": "error"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "source"
+              ]
+            }
+          }
+        ]
+      },
+      "SuiteReport": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "target_url",
+          "results",
+          "coverage"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TestResult"
+            }
+          },
+          "coverage": {
+            "type": "object",
+            "required": [
+              "code",
+              "component",
+              "system"
+            ],
+            "properties": {
+              "code": {
+                "$ref": "#/components/schemas/CoverageMeasure"
+              },
+              "component": {
+                "$ref": "#/components/schemas/CoverageMeasure"
+              },
+              "system": {
+                "$ref": "#/components/schemas/CoverageMeasure"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

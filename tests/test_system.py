@@ -1,0 +1,147 @@
+import json
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+from jsonschema import Draft202012Validator, FormatChecker
+
+from conftest import create, headers, prepared, setup
+from tracer.validation import ROOT, validate
+
+
+def snap(c, sid='test-session'):
+    return c.get('/system/test/report/' + sid).json()
+
+
+def test_setup_coverage_and_duplicate_no_change(client):
+    setup(client)
+    before = snap(client)
+    response = client.post('/system/test/setup', json={'session_id': 'test-session', 'setup': {}})
+    assert response.status_code == 409 and response.json()['source'] == 'system'
+    assert snap(client) == before
+    response = client.get('/system/test/report?session_id=test-session')
+    assert response.status_code == 200
+    assert response.json()['coverage']['code']['covered'] is None
+    assert client.get('/system/test/report').status_code == 400
+    assert client.get('/system/test/report?session_id=unknown').status_code == 404
+
+
+@pytest.mark.parametrize('payload', [{}, {'session_id': ''}, {'session_id': 's', 'setup': None},
+    {'session_id': 's', 'setup': {'test_now': 'invalid'}},
+    {'session_id': 's', 'setup': {'test_now': '2026-10-05T10:00:00'}},
+    {'session_id': 's', 'setup': {'registrant_type': 'invalid'}}])
+def test_invalid_setup_is_not_ready(client, payload):
+    response = client.post('/system/test/setup', json=payload)
+    assert response.status_code == 400 and response.json()['source'] == 'system'
+    assert client.get('/system/test/report?session_id=s').status_code == 404
+
+
+def test_cross_session_incident_and_evidence_isolation(client):
+    setup(client, 'a')
+    setup(client, 'b')
+    a, e, data = prepared(client, 'a')
+    b, _, bdata = prepared(client, 'b')
+    response = client.get('/system/incidents/' + a['incident_id'], headers=headers('b'))
+    assert response.status_code == 404
+    before = snap(client, 'b')
+    response = client.post('/system/incidents/' + b['incident_id'] + '/determination', headers=headers('b'),
+                           json={**bdata, 'evidence_refs': [e['evidence_id']]})
+    assert response.status_code == 400 and response.json()['field'] == 'evidence_refs'
+    assert snap(client, 'b') == before
+
+
+@pytest.mark.parametrize('registrant,decision,form', [('Domestic','Material','8-K Item 1.05'),
+    ('FPI','Material','6-K'), ('Domestic','NotMaterial',None), ('FPI','NotMaterial',None)])
+def test_human_determination_forms_and_version(client, registrant, decision, form):
+    setup(client, registrant=registrant)
+    i, e, data = prepared(client)
+    assert client.get('/system/incidents/' + i['incident_id'], headers=headers()).json()['version'] == 1
+    response = client.post('/system/incidents/' + i['incident_id'] + '/determination',
+                           headers=headers(), json={**data, 'decision': decision})
+    assert response.status_code == 200
+    result = response.json()
+    validate('Incident', result)
+    assert result['required_form'] == form and result['due_date'] is None and result['flags'] == []
+    assert result['version'] == 2 and result['determination']['recorded_by'] == 'human-approver'
+
+
+def test_validation_precedence(client):
+    setup(client)
+    path = '/system/incidents/missing/determination'
+    response = client.post(path, content='{', headers={})
+    assert response.status_code == 400 and response.json()['field'] == 'X-User-Id'
+    response = client.post(path, content='{', headers=headers('unknown', 'Board'))
+    assert response.status_code == 404
+    response = client.post(path, content='{', headers=headers(role='Board'))
+    assert response.status_code == 403
+    response = client.post(path, content='{', headers=headers())
+    assert response.status_code == 404
+    i = create(client)
+    response = client.post('/system/incidents/' + i['incident_id'] + '/determination', content='{', headers=headers())
+    assert response.status_code == 400 and response.json()['field'] == 'body'
+
+
+def test_database_audit_is_append_only_and_persistent(client, app):
+    setup(client)
+    create(client)
+    before = snap(client)
+    for sql in ['UPDATE audit SET data=\'{}\'', 'DELETE FROM audit']:
+        with pytest.raises(sqlite3.IntegrityError):
+            with app.state.store.transaction() as db:
+                db.execute(sql)
+    assert snap(client) == before
+    from tracer.store import Store
+    other = Store(app.state.store.path)
+    with other.transaction() as db:
+        assert other.snapshot(db, 'test-session') == before
+
+
+def test_clock_extension_fixed_registrant_and_atomic_errors(client):
+    setup(client)
+    before = snap(client)
+    response = client.patch('/system/test/sessions/test-session/settings', json={'registrant_type': 'FPI', 'test_now': '2027-01-01T00:00:00Z'})
+    assert response.status_code == 400 and snap(client) == before
+    response = client.patch('/system/test/sessions/test-session/settings', json={'test_now': '2026-10-07T12:00:00Z'})
+    assert response.status_code == 200
+    assert response.json()['test_now'] == '2026-10-07T12:00:00Z'
+    assert client.patch('/system/test/sessions/missing/settings', json={}).status_code == 404
+
+
+def test_source_mismatch_and_empty_batch_no_partial_writes(client):
+    setup(client)
+    i = create(client)
+    before = snap(client)
+    for body in [{'source': 'siem', 'items': [{'ticket_id':'T','summary':'x','created_at':'2026-10-01T00:00:00Z'}]},
+                 {'source': 'ticketing', 'items': []}]:
+        response = client.post('/system/incidents/' + i['incident_id'] + '/evidence/import', headers=headers(), json=body)
+        assert response.status_code == 400 and response.json()['field']
+        assert snap(client) == before
+
+
+def test_stale_version_not_advertised_and_not_enforced_in_phase3(client):
+    setup(client)
+    i, e, data = prepared(client)
+    base = '/system/incidents/' + i['incident_id']
+    assert client.post(base + '/determination', headers=headers(), json=data).status_code == 200
+    response = client.post(base + '/transitions', headers=headers(), json={'to':'DisclosureDelayed','version':1})
+    assert response.status_code == 200 and response.json()['version'] == 3
+    assert 'REQ-21' not in snap(client)['run']['implemented_optional']
+
+
+def test_concurrent_determination_has_one_winner(client):
+    setup(client)
+    i, e, data = prepared(client)
+    path = '/system/incidents/' + i['incident_id'] + '/determination'
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: client.post(path, headers=headers(), json=data), range(2)))
+    assert sorted(r.status_code for r in results) == [200,409]
+    entries = client.get('/system/incidents/' + i['incident_id'] + '/audit', headers=headers()).json()['entries']
+    assert [e['action'] for e in entries].count('record_determination') == 1
+
+
+@pytest.mark.parametrize('path', ['/system/openapi.json','/tester/openapi.json'])
+def test_openapi_has_valid_json_schemas(client, path):
+    spec = client.get(path).json()
+    assert spec['openapi'] in {'3.1.0','3.1.1'}
+    for schema in spec['components']['schemas'].values():
+        Draft202012Validator.check_schema(schema)

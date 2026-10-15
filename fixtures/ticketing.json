@@ -1,0 +1,125 @@
+{
+  "source": "ticketing",
+  "items": [
+    {
+      "ticket_id": "TICKET-001",
+      "summary": "Customer service disruption report 1",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-002",
+      "summary": "Customer service disruption report 2",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-003",
+      "summary": "Customer service disruption report 3",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-004",
+      "summary": "Customer service disruption report 4",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-005",
+      "summary": "Customer service disruption report 5",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-006",
+      "summary": "Customer service disruption report 6",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-007",
+      "summary": "Customer service disruption report 7",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-008",
+      "summary": "Customer service disruption report 8",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-009",
+      "summary": "Customer service disruption report 9",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-010",
+      "summary": "Customer service disruption report 10",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-011",
+      "summary": "Customer service disruption report 11",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-012",
+      "summary": "Customer service disruption report 12",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-013",
+      "summary": "Customer service disruption report 13",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-014",
+      "summary": "Customer service disruption report 14",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-015",
+      "summary": "Customer service disruption report 15",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-016",
+      "summary": "Customer service disruption report 16",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-017",
+      "summary": "Customer service disruption report 17",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-018",
+      "summary": "Customer service disruption report 18",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-019",
+      "summary": "Customer service disruption report 19",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "ticket_id": "TICKET-020",
+      "summary": "Customer service disruption report 20",
+      "description": "Synthetic classroom evidence only.",
+      "created_at": "2026-10-01T10:00:00Z"
+    }
+  ]
+}

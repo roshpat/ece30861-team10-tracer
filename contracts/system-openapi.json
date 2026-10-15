@@ -1,0 +1,2334 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Tracer Phase 3 System",
+    "version": "1.1.0-phase3-proposed",
+    "description": "Proposed Phase 3 pod profile, requiring pod agreement. Class test controls use tester-supplied session_id. Project identity uses X-Test-Run=session_id. Empty setup uses fixed 2026-10-05 UTC test clock and Domestic registrant. Runs are isolated and persistent. Phase 3 returns due_date:null and flags:[]; domestic Material uses 8-K Item 1.05, FPI Material uses 6-K. Determinations/transitions increment incident version; imports do not. Stale versions are accepted; optional REQ-21 absent. Only determination from UnderAssessment sets materiality. The five documented Phase 3 state edges apply; 33/49 transition pairs are in the Phase 3 suite. Deferred required operations are explicit 501 placeholders, not completed requirements. Error order: identity headers, session lookup, role, incident lookup, body, state. Forbidden methods return 405 after identity/role/incident checks; optional unimplemented routes return 501 before body validation. Control errors have message/source; project errors retain the Phase 2 Error schema. Record timestamps use real UTC server time. Code coverage is unavailable per session and reported as null/null with a basis. Snapshot/report and settings update are pod extensions. No real authentication. Never hard-delete incident/evidence/audit data."
+  },
+  "servers": [
+    {
+      "url": "/system",
+      "description": "Mounted system; example deployment: https://team-b.example.edu/system"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Test control"
+    },
+    {
+      "name": "Incidents"
+    },
+    {
+      "name": "Evidence"
+    },
+    {
+      "name": "Workflow"
+    },
+    {
+      "name": "Drafts"
+    },
+    {
+      "name": "Audit"
+    },
+    {
+      "name": "Groups"
+    }
+  ],
+  "paths": {
+    "/test/setup": {
+      "post": {
+        "summary": "Prepare a new supplied session; duplicate ID returns 409",
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionId"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict or not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SystemSetupRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/test/report/{run_id}": {
+      "get": {
+        "summary": "Pod extension: read run data snapshot",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict or not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "/incidents": {
+      "post": {
+        "tags": [
+          "Incidents"
+        ],
+        "operationId": "createIncident",
+        "summary": "Create an incident",
+        "description": "Requirements: REQ-01, REQ-19, REQ-22. Roles: Responder, DisclosureApprover.\nCreates the incident in UnderAssessment with version 1.\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XUserId"
+          },
+          {
+            "$ref": "#/components/parameters/XUserRole"
+          },
+          {
+            "$ref": "#/components/parameters/XTestRun"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateIncidentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Incident created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Incident"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-phase3-status": "implemented"
+      }
+    },
+    "/incidents/{incident_id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IncidentId"
+        },
+        {
+          "$ref": "#/components/parameters/XUserId"
+        },
+        {
+          "$ref": "#/components/parameters/XUserRole"
+        },
+        {
+          "$ref": "#/components/parameters/XTestRun"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Incidents"
+        ],
+        "operationId": "getIncident",
+        "summary": "Get an incident with its state, due date, and flags",
+        "description": "Requirements: REQ-06, REQ-09 to REQ-12, REQ-14. Roles: all.",
+        "responses": {
+          "200": {
+            "description": "The incident.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Incident"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "x-phase3-status": "implemented"
+      },
+      "put": {
+        "tags": [
+          "Incidents"
+        ],
+        "operationId": "replaceIncidentNotAllowed",
+        "summary": "Not allowed (REQ-22)",
+        "responses": {
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-phase3-status": "implemented"
+      },
+      "delete": {
+        "tags": [
+          "Incidents"
+        ],
+        "operationId": "deleteIncidentNotAllowed",
+        "summary": "Not allowed; incidents are never hard-deleted (REQ-22)",
+        "responses": {
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-phase3-status": "implemented"
+      }
+    },
+    "/incidents/{incident_id}/evidence/import": {
+      "post": {
+        "tags": [
+          "Evidence"
+        ],
+        "operationId": "importEvidence",
+        "summary": "Import evidence from a simulated source",
+        "description": "Requirements: REQ-02, REQ-03, REQ-19, REQ-22. Roles: Responder, DisclosureApprover.\nItems are static JSON fixture items (TicketingItem or SiemItem), normalized to EvidenceItem.\nOne invalid item rejects the whole batch.\nAllowed in any state. Does not change the incident's version.\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IncidentId"
+          },
+          {
+            "$ref": "#/components/parameters/XUserId"
+          },
+          {
+            "$ref": "#/components/parameters/XUserRole"
+          },
+          {
+            "$ref": "#/components/parameters/XTestRun"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Items imported and normalized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "evidence"
+                  ],
+                  "properties": {
+                    "evidence": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EvidenceItem"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-phase3-status": "implemented"
+      }
+    },
+    "/incidents/{incident_id}/evidence/{evidence_id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IncidentId"
+        },
+        {
+          "name": "evidence_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "$ref": "#/components/parameters/XUserId"
+        },
+        {
+          "$ref": "#/components/parameters/XUserRole"
+        },
+        {
+          "$ref": "#/components/parameters/XTestRun"
+        }
+      ],
+      "patch": {
+        "tags": [
+          "Evidence"
+        ],
+        "operationId": "tagEvidence",
+        "summary": "Replace an evidence item's impact categories (nice to have)",
+        "description": "Requirements: REQ-05. Roles: Responder, DisclosureApprover.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated evidence item.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "501": {
+            "$ref": "#/components/responses/NotImplemented"
+          }
+        },
+        "x-phase3-status": "optional-unimplemented"
+      },
+      "delete": {
+        "tags": [
+          "Evidence"
+        ],
+        "operationId": "deleteEvidenceNotAllowed",
+        "summary": "Not allowed; evidence is never hard-deleted (REQ-22)",
+        "responses": {
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-phase3-status": "implemented"
+      }
+    },
+    "/incidents/{incident_id}/determination": {
+      "post": {
+        "tags": [
+          "Workflow"
+        ],
+        "operationId": "recordDetermination",
+        "summary": "Record the materiality determination",
+        "description": "Approver only, from UnderAssessment; increments version; required_form follows registrant; due_date null and flags empty in Phase 3. Evidence refs must belong to the same incident.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IncidentId"
+          },
+          {
+            "$ref": "#/components/parameters/XUserId"
+          },
+          {
+            "$ref": "#/components/parameters/XUserRole"
+          },
+          {
+            "$ref": "#/components/parameters/XTestRun"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeterminationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Determination recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Incident"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "501": {
+            "description": "voluntary_disclosure sent but REQ-18 not built.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-phase3-status": "implemented"
+      }
+    },
+    "/incidents/{incident_id}/transitions": {
+      "post": {
+        "tags": [
+          "Workflow"
+        ],
+        "operationId": "transitionIncident",
+        "summary": "Delay, end delay, close, or mark unavailable information available",
+        "description": "Only DM->DisclosureDelayed, DisclosureDelayed->DM, and DNM->Closed succeed in Phase 3. All other well-formed state targets return 409; determination edges use /determination.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IncidentId"
+          },
+          {
+            "$ref": "#/components/parameters/XUserId"
+          },
+          {
+            "$ref": "#/components/parameters/XUserRole"
+          },
+          {
+            "$ref": "#/components/parameters/XTestRun"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransitionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Transition applied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Incident"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "x-phase3-status": "implemented"
+      }
+    },
+    "/incidents/{incident_id}/filings": {
+      "post": {
+        "tags": [
+          "Workflow"
+        ],
+        "operationId": "recordFiling",
+        "summary": "Record a filing submitted on EDGAR outside Tracer",
+        "description": "Not implemented in Phase 3; returns 501 after identity and role checks.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IncidentId"
+          },
+          {
+            "$ref": "#/components/parameters/XUserId"
+          },
+          {
+            "$ref": "#/components/parameters/XUserRole"
+          },
+          {
+            "$ref": "#/components/parameters/XTestRun"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Filing recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Incident"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "501": {
+            "$ref": "#/components/responses/NotImplemented"
+          }
+        },
+        "x-phase3-status": "deferred"
+      }
+    },
+    "/incidents/{incident_id}/drafts": {
+      "post": {
+        "tags": [
+          "Drafts"
+        ],
+        "operationId": "requestDraft",
+        "summary": "Generate an advisory LLM draft of the disclosure form",
+        "description": "Not implemented in Phase 3; returns 501 after identity and role checks.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IncidentId"
+          },
+          {
+            "$ref": "#/components/parameters/XUserId"
+          },
+          {
+            "$ref": "#/components/parameters/XUserRole"
+          },
+          {
+            "$ref": "#/components/parameters/XTestRun"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Draft generated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "description": "LLM error, or no response within 60 s (REQ-20). Message is \"Drafting unavailable\".",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "501": {
+            "$ref": "#/components/responses/NotImplemented"
+          }
+        },
+        "x-phase3-status": "deferred"
+      }
+    },
+    "/drafts/{draft_id}/accept": {
+      "post": {
+        "tags": [
+          "Drafts"
+        ],
+        "operationId": "acceptDraft",
+        "summary": "Accept a draft",
+        "description": "Not implemented in Phase 3; returns 501 after identity and role checks.",
+        "parameters": [
+          {
+            "name": "draft_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XUserId"
+          },
+          {
+            "$ref": "#/components/parameters/XUserRole"
+          },
+          {
+            "$ref": "#/components/parameters/XTestRun"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Draft accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "501": {
+            "$ref": "#/components/responses/NotImplemented"
+          }
+        },
+        "x-phase3-status": "deferred"
+      }
+    },
+    "/incidents/{incident_id}/audit": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IncidentId"
+        },
+        {
+          "$ref": "#/components/parameters/XUserId"
+        },
+        {
+          "$ref": "#/components/parameters/XUserRole"
+        },
+        {
+          "$ref": "#/components/parameters/XTestRun"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Audit"
+        ],
+        "operationId": "getAuditTrail",
+        "summary": "Read the incident's append-only audit trail, oldest first",
+        "description": "Requirements: REQ-22. Roles: all.",
+        "responses": {
+          "200": {
+            "description": "Audit entries.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "entries"
+                  ],
+                  "properties": {
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AuditEntry"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "x-phase3-status": "implemented"
+      },
+      "put": {
+        "tags": [
+          "Audit"
+        ],
+        "operationId": "replaceAuditNotAllowed",
+        "summary": "Not allowed (REQ-22)",
+        "responses": {
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-phase3-status": "implemented"
+      },
+      "patch": {
+        "tags": [
+          "Audit"
+        ],
+        "operationId": "editAuditNotAllowed",
+        "summary": "Not allowed (REQ-22)",
+        "responses": {
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-phase3-status": "implemented"
+      },
+      "delete": {
+        "tags": [
+          "Audit"
+        ],
+        "operationId": "deleteAuditNotAllowed",
+        "summary": "Not allowed (REQ-22)",
+        "responses": {
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-phase3-status": "implemented"
+      }
+    },
+    "/groups": {
+      "post": {
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "createGroup",
+        "summary": "Link related incidents into a group (nice to have)",
+        "description": "Requirements: REQ-04. Roles: Responder, DisclosureApprover.\nAll members must be UnderAssessment and not already grouped. Each member's group_id is set\nand its version increments.\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XUserId"
+          },
+          {
+            "$ref": "#/components/parameters/XUserRole"
+          },
+          {
+            "$ref": "#/components/parameters/XTestRun"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Group created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Group"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "501": {
+            "$ref": "#/components/responses/NotImplemented"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "x-phase3-status": "optional-unimplemented"
+      }
+    },
+    "/test/report": {
+      "get": {
+        "summary": "Read session code coverage without running project operations",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemCoverageReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict or not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "/test/sessions/{session_id}/settings": {
+      "patch": {
+        "summary": "Pod extension: update test clock/settings; registrant type is fixed",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestRun"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict or not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Service failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestControlError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsUpdate"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "XUserId": {
+        "name": "X-User-Id",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "XUserRole": {
+        "name": "X-User-Role",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Role"
+        }
+      },
+      "XTestRun": {
+        "name": "X-Test-Run",
+        "in": "header",
+        "required": true,
+        "description": "Run ID from POST /test/setup. Scopes all data to that run.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "IncidentId": {
+        "name": "incident_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "VALIDATION_ERROR: missing or invalid field; `field` names it (e.g. items[3].detected_at).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "FORBIDDEN_ROLE: role not allowed for this operation.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "NOT_FOUND: unknown incident, evidence, draft, group, or run.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "MethodNotAllowed": {
+        "description": "METHOD_NOT_ALLOWED: edits and deletes are rejected (REQ-22).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "One of: INVALID_TRANSITION (not allowed from current state); STALE_VERSION (sent version is\nolder than stored; message says to reload, REQ-21); CONFLICT (group rule violated or draft\nalready accepted); NOT_MATERIAL (draft requested for an incident that is not material).\n",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotImplemented": {
+        "description": "NOT_IMPLEMENTED: absent optional feature or explicitly deferred Phase 4/5 operation.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Role": {
+        "type": "string",
+        "enum": [
+          "Responder",
+          "DisclosureApprover",
+          "Board"
+        ]
+      },
+      "State": {
+        "type": "string",
+        "enum": [
+          "UnderAssessment",
+          "DeterminedMaterial",
+          "DeterminedNotMaterial",
+          "DisclosureDelayed",
+          "DisclosureRecorded",
+          "AmendmentPending",
+          "Closed"
+        ]
+      },
+      "FormType": {
+        "type": "string",
+        "enum": [
+          "8-K Item 1.05",
+          "8-K Item 8.01",
+          "6-K",
+          "8-K/A"
+        ]
+      },
+      "FilingFormType": {
+        "type": "string",
+        "enum": [
+          "8-K Item 1.05",
+          "6-K",
+          "8-K/A"
+        ]
+      },
+      "DraftElementName": {
+        "type": "string",
+        "enum": [
+          "nature",
+          "scope",
+          "timing",
+          "impact"
+        ]
+      },
+      "ImpactCategory": {
+        "type": "string",
+        "enum": [
+          "operational",
+          "financial",
+          "legal_regulatory",
+          "reputational",
+          "data_compromised"
+        ]
+      },
+      "Flag": {
+        "type": "string",
+        "enum": [
+          "at_risk",
+          "warning",
+          "overdue"
+        ]
+      },
+      "Source": {
+        "type": "string",
+        "enum": [
+          "ticketing",
+          "siem"
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error",
+          "message"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "VALIDATION_ERROR",
+              "FORBIDDEN_ROLE",
+              "NOT_FOUND",
+              "METHOD_NOT_ALLOWED",
+              "INVALID_TRANSITION",
+              "STALE_VERSION",
+              "CONFLICT",
+              "NOT_MATERIAL",
+              "NOT_IMPLEMENTED",
+              "DRAFTING_UNAVAILABLE"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          }
+        }
+      },
+      "TestRunRequest": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "description": "If present, updates that run instead of creating one."
+          },
+          "test_now": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Required on create."
+          },
+          "registrant_type": {
+            "type": "string",
+            "enum": [
+              "Domestic",
+              "FPI"
+            ],
+            "description": "Required on create; fixed for the run."
+          },
+          "at_risk_threshold_days": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 7
+          },
+          "llm_base_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Defaults to the team's configured LLM."
+          }
+        }
+      },
+      "TestRun": {
+        "type": "object",
+        "required": [
+          "run_id",
+          "test_now",
+          "registrant_type",
+          "at_risk_threshold_days",
+          "llm_base_url",
+          "implemented_optional"
+        ],
+        "properties": {
+          "run_id": {
+            "type": "string"
+          },
+          "test_now": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "registrant_type": {
+            "type": "string",
+            "enum": [
+              "Domestic",
+              "FPI"
+            ]
+          },
+          "at_risk_threshold_days": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "llm_base_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "implemented_optional": {
+            "type": "array",
+            "description": "Nice-to-have requirement IDs this deployment built.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "REQ-04",
+                "REQ-05",
+                "REQ-09",
+                "REQ-17",
+                "REQ-18",
+                "REQ-20",
+                "REQ-21"
+              ]
+            }
+          }
+        }
+      },
+      "TestReport": {
+        "type": "object",
+        "required": [
+          "run",
+          "incidents",
+          "groups",
+          "audit"
+        ],
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/TestRun"
+          },
+          "incidents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Incident"
+            }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Group"
+            }
+          },
+          "audit": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditEntry"
+            }
+          }
+        }
+      },
+      "CreateIncidentRequest": {
+        "type": "object",
+        "required": [
+          "title",
+          "discovery_date"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "discovery_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Not after today."
+          }
+        }
+      },
+      "Incident": {
+        "type": "object",
+        "required": [
+          "incident_id",
+          "title",
+          "discovery_date",
+          "state",
+          "flags",
+          "filings",
+          "evidence",
+          "version"
+        ],
+        "properties": {
+          "incident_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "discovery_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "determination": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Determination"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required_form": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FormType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Flag"
+            }
+          },
+          "filings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Filing"
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItem"
+            }
+          },
+          "group_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "TicketingItem": {
+        "type": "object",
+        "description": "Raw simulated ticketing item.",
+        "required": [
+          "ticket_id",
+          "summary",
+          "created_at"
+        ],
+        "properties": {
+          "ticket_id": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SiemItem": {
+        "type": "object",
+        "description": "Raw simulated SIEM alert.",
+        "required": [
+          "alert_id",
+          "rule_name",
+          "severity",
+          "detected_at"
+        ],
+        "properties": {
+          "alert_id": {
+            "type": "string"
+          },
+          "rule_name": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "detected_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ImportRequest": {
+        "type": "object",
+        "required": [
+          "source",
+          "items"
+        ],
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "description": "TicketingItem when source is ticketing; SiemItem when source is siem.",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TicketingItem"
+                },
+                {
+                  "$ref": "#/components/schemas/SiemItem"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "EvidenceItem": {
+        "type": "object",
+        "required": [
+          "evidence_id",
+          "incident_id",
+          "source",
+          "source_ref",
+          "summary",
+          "observed_at",
+          "imported_by",
+          "imported_at",
+          "impact_categories"
+        ],
+        "properties": {
+          "evidence_id": {
+            "type": "string"
+          },
+          "incident_id": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "source_ref": {
+            "type": "string",
+            "description": "ticket_id or alert_id from the raw item."
+          },
+          "summary": {
+            "type": "string"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "created_at or detected_at from the raw item."
+          },
+          "imported_by": {
+            "type": "string"
+          },
+          "imported_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Real server time (AC-02)."
+          },
+          "impact_categories": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/ImpactCategory"
+            }
+          }
+        }
+      },
+      "TagRequest": {
+        "type": "object",
+        "required": [
+          "impact_categories"
+        ],
+        "properties": {
+          "impact_categories": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/ImpactCategory"
+            }
+          }
+        }
+      },
+      "DeterminationRequest": {
+        "type": "object",
+        "required": [
+          "decision",
+          "determination_date",
+          "rationale",
+          "evidence_refs",
+          "version"
+        ],
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "Material",
+              "NotMaterial"
+            ]
+          },
+          "determination_date": {
+            "type": "string",
+            "format": "date",
+            "description": "On or after discovery_date and not after today."
+          },
+          "rationale": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence_refs": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "Evidence IDs belonging to this incident.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "voluntary_disclosure": {
+            "type": "boolean",
+            "description": "Valid only with NotMaterial (REQ-18)."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "Determination": {
+        "type": "object",
+        "required": [
+          "decision",
+          "determination_date",
+          "rationale",
+          "evidence_refs",
+          "recorded_by",
+          "recorded_at"
+        ],
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "Material",
+              "NotMaterial"
+            ]
+          },
+          "determination_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "evidence_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "voluntary_disclosure": {
+            "type": "boolean"
+          },
+          "recorded_by": {
+            "type": "string"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TransitionRequest": {
+        "type": "object",
+        "required": [
+          "to",
+          "version"
+        ],
+        "properties": {
+          "to": {
+            "$ref": "#/components/schemas/State"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "info_available_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Required when to is AmendmentPending; not after today."
+          },
+          "elements": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "Required when to is AmendmentPending; subset of the latest filing's unavailable_elements.",
+            "items": {
+              "$ref": "#/components/schemas/DraftElementName"
+            }
+          }
+        }
+      },
+      "FilingRequest": {
+        "type": "object",
+        "required": [
+          "form_type",
+          "filing_date",
+          "accession_number",
+          "version"
+        ],
+        "properties": {
+          "form_type": {
+            "$ref": "#/components/schemas/FilingFormType"
+          },
+          "filing_date": {
+            "type": "string",
+            "format": "date",
+            "description": "On or after determination_date; not after today."
+          },
+          "accession_number": {
+            "type": "string",
+            "pattern": "^[0-9]{10}-[0-9]{2}-[0-9]{6}$"
+          },
+          "unavailable_elements": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/DraftElementName"
+            }
+          },
+          "home_disclosure_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Required when form_type is 6-K (REQ-12)."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "Filing": {
+        "type": "object",
+        "required": [
+          "form_type",
+          "filing_date",
+          "accession_number",
+          "unavailable_elements",
+          "recorded_by",
+          "recorded_at"
+        ],
+        "properties": {
+          "form_type": {
+            "$ref": "#/components/schemas/FilingFormType"
+          },
+          "filing_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "accession_number": {
+            "type": "string"
+          },
+          "unavailable_elements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DraftElementName"
+            }
+          },
+          "home_disclosure_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "recorded_by": {
+            "type": "string"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SensitiveFlag": {
+        "type": "object",
+        "required": [
+          "excerpt",
+          "reason"
+        ],
+        "properties": {
+          "excerpt": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "e.g. hostname, IP address, CVE, unpatched system, firewall rule."
+          }
+        }
+      },
+      "DraftElement": {
+        "type": "object",
+        "required": [
+          "text",
+          "citations",
+          "sensitive_flags"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Exactly \"Not yet determined\" when no evidence supports the element."
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sensitive_flags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SensitiveFlag"
+            }
+          }
+        }
+      },
+      "Draft": {
+        "type": "object",
+        "required": [
+          "draft_id",
+          "incident_id",
+          "form_type",
+          "elements",
+          "advisory",
+          "status"
+        ],
+        "properties": {
+          "draft_id": {
+            "type": "string"
+          },
+          "incident_id": {
+            "type": "string"
+          },
+          "form_type": {
+            "$ref": "#/components/schemas/FormType"
+          },
+          "elements": {
+            "type": "object",
+            "required": [
+              "nature",
+              "scope",
+              "timing",
+              "impact"
+            ],
+            "properties": {
+              "nature": {
+                "$ref": "#/components/schemas/DraftElement"
+              },
+              "scope": {
+                "$ref": "#/components/schemas/DraftElement"
+              },
+              "timing": {
+                "$ref": "#/components/schemas/DraftElement"
+              },
+              "impact": {
+                "$ref": "#/components/schemas/DraftElement"
+              }
+            }
+          },
+          "advisory": {
+            "type": "boolean",
+            "const": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Proposed",
+              "Accepted"
+            ]
+          },
+          "accepted_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accepted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "AuditEntry": {
+        "type": "object",
+        "required": [
+          "entry_id",
+          "user_id",
+          "timestamp",
+          "action",
+          "target_id",
+          "before",
+          "after"
+        ],
+        "properties": {
+          "entry_id": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Real server time."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "create_incident",
+              "import_evidence",
+              "tag_evidence",
+              "record_determination",
+              "transition",
+              "record_filing",
+              "accept_draft",
+              "create_group"
+            ]
+          },
+          "target_id": {
+            "type": "string"
+          },
+          "before": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Changed fields before the action; null on create."
+          },
+          "after": {
+            "type": "object",
+            "description": "Changed fields after the action."
+          }
+        }
+      },
+      "GroupRequest": {
+        "type": "object",
+        "required": [
+          "incident_ids"
+        ],
+        "properties": {
+          "incident_ids": {
+            "type": "array",
+            "minItems": 2,
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Group": {
+        "type": "object",
+        "required": [
+          "group_id",
+          "incident_ids"
+        ],
+        "properties": {
+          "group_id": {
+            "type": "string"
+          },
+          "incident_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SessionId": {
+        "type": "object",
+        "required": [
+          "session_id"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "TestControlError": {
+        "type": "object",
+        "required": [
+          "message",
+          "source"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "tester",
+              "system",
+              "communication",
+              "unknown"
+            ]
+          }
+        }
+      },
+      "CoverageMeasure": {
+        "type": "object",
+        "required": [
+          "covered",
+          "total",
+          "basis"
+        ],
+        "properties": {
+          "covered": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "basis": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "SystemCoverageReport": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "coverage"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "coverage": {
+            "type": "object",
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "$ref": "#/components/schemas/CoverageMeasure"
+              }
+            }
+          }
+        }
+      },
+      "SystemSetupRequest": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "setup"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "setup": {
+            "$ref": "#/components/schemas/SetupSettings"
+          }
+        }
+      },
+      "SetupSettings": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "test_now": {
+            "type": "string",
+            "format": "date-time",
+            "default": "2026-10-05T15:00:00Z"
+          },
+          "registrant_type": {
+            "type": "string",
+            "enum": [
+              "Domestic",
+              "FPI"
+            ],
+            "default": "Domestic"
+          },
+          "at_risk_threshold_days": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 7
+          },
+          "llm_base_url": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "SettingsUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "test_now": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "at_risk_threshold_days": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "llm_base_url": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "TesterSetupRequest": {
+        "type": "object",
+        "required": [
+          "target_url"
+        ],
+        "properties": {
+          "target_url": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      },
+      "TestResult": {
+        "type": "object",
+        "required": [
+          "test_id",
+          "outcome",
+          "message"
+        ],
+        "properties": {
+          "test_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail",
+              "error",
+              "skip"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "tester",
+              "system",
+              "communication",
+              "unknown"
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "outcome": {
+                  "const": "error"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "source"
+              ]
+            }
+          }
+        ]
+      },
+      "SuiteReport": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "target_url",
+          "results",
+          "coverage"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TestResult"
+            }
+          },
+          "coverage": {
+            "type": "object",
+            "required": [
+              "code",
+              "component",
+              "system"
+            ],
+            "properties": {
+              "code": {
+                "$ref": "#/components/schemas/CoverageMeasure"
+              },
+              "component": {
+                "$ref": "#/components/schemas/CoverageMeasure"
+              },
+              "system": {
+                "$ref": "#/components/schemas/CoverageMeasure"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

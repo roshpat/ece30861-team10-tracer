@@ -1,0 +1,145 @@
+{
+  "source": "siem",
+  "items": [
+    {
+      "alert_id": "SIEM-001",
+      "rule_name": "Unusual access alert 1",
+      "severity": "low",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-002",
+      "rule_name": "Unusual access alert 2",
+      "severity": "medium",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-003",
+      "rule_name": "Unusual access alert 3",
+      "severity": "high",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-004",
+      "rule_name": "Unusual access alert 4",
+      "severity": "critical",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-005",
+      "rule_name": "Unusual access alert 5",
+      "severity": "low",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-006",
+      "rule_name": "Unusual access alert 6",
+      "severity": "medium",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-007",
+      "rule_name": "Unusual access alert 7",
+      "severity": "high",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-008",
+      "rule_name": "Unusual access alert 8",
+      "severity": "critical",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-009",
+      "rule_name": "Unusual access alert 9",
+      "severity": "low",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-010",
+      "rule_name": "Unusual access alert 10",
+      "severity": "medium",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-011",
+      "rule_name": "Unusual access alert 11",
+      "severity": "high",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-012",
+      "rule_name": "Unusual access alert 12",
+      "severity": "critical",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-013",
+      "rule_name": "Unusual access alert 13",
+      "severity": "low",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-014",
+      "rule_name": "Unusual access alert 14",
+      "severity": "medium",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-015",
+      "rule_name": "Unusual access alert 15",
+      "severity": "high",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-016",
+      "rule_name": "Unusual access alert 16",
+      "severity": "critical",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-017",
+      "rule_name": "Unusual access alert 17",
+      "severity": "low",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-018",
+      "rule_name": "Unusual access alert 18",
+      "severity": "medium",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-019",
+      "rule_name": "Unusual access alert 19",
+      "severity": "high",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    },
+    {
+      "alert_id": "SIEM-020",
+      "rule_name": "Unusual access alert 20",
+      "severity": "critical",
+      "description": "Synthetic classroom evidence only.",
+      "detected_at": "2026-10-01T10:00:00Z"
+    }
+  ]
+}

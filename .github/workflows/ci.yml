@@ -1,0 +1,25 @@
+name: Phase 3 validation
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python scripts/build_contracts.py
+      - run: python -m compileall -q tracer
+      - run: python -m coverage run --source=tracer -m pytest -q
+      - run: python -m coverage report
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Scan all git history for secrets
+        run: docker run --rm -v "$PWD:/path" ghcr.io/gitleaks/gitleaks:latest git /path --log-opts="--all" --redact --exit-code 1

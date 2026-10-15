@@ -1,0 +1,10 @@
+.venv/
+.test-venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage*
+htmlcov/
+data/
+test-results/
+.env

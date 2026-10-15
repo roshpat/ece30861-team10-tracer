@@ -1,0 +1,21 @@
+{
+  "verified_at": "2026-10-14T03:41:06.400602+00:00",
+  "local_tests": {
+    "passed": 37,
+    "failed": 0
+  },
+  "live_http_suite": {
+    "passed": 13,
+    "failed": 0,
+    "errored": 0,
+    "skipped": 0
+  },
+  "local_source_statement_coverage_percent": 95.5,
+  "limitations": [
+    "Not deployed to a public host or run against the other team.",
+    "Per-session remote code coverage intentionally unavailable.",
+    "Storage adapter is SQLite, not the planned PostgreSQL.",
+    "No full-history secrets scan of the existing repository was possible.",
+    "Phase 4/5 capabilities remain deferred."
+  ]
+}

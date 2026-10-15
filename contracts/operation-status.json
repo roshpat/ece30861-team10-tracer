@@ -1,0 +1,107 @@
+[
+  {
+    "method": "POST",
+    "path": "/test/setup",
+    "phase3_status": "implemented"
+  },
+  {
+    "method": "GET",
+    "path": "/test/report/{run_id}",
+    "phase3_status": "implemented"
+  },
+  {
+    "method": "POST",
+    "path": "/incidents",
+    "phase3_status": "implemented"
+  },
+  {
+    "method": "GET",
+    "path": "/incidents/{incident_id}",
+    "phase3_status": "implemented"
+  },
+  {
+    "method": "PUT",
+    "path": "/incidents/{incident_id}",
+    "phase3_status": "implemented"
+  },
+  {
+    "method": "DELETE",
+    "path": "/incidents/{incident_id}",
+    "phase3_status": "implemented"
+  },
+  {
+    "method": "POST",
+    "path": "/incidents/{incident_id}/evidence/import",
+    "phase3_status": "implemented"
+  },
+  {
+    "method": "PATCH",
+    "path": "/incidents/{incident_id}/evidence/{evidence_id}",
+    "phase3_status": "optional-unimplemented"
+  },
+  {
+    "method": "DELETE",
+    "path": "/incidents/{incident_id}/evidence/{evidence_id}",
+    "phase3_status": "implemented"
+  },
+  {
+    "method": "POST",
+    "path": "/incidents/{incident_id}/determination",
+    "phase3_status": "implemented"
+  },
+  {
+    "method": "POST",
+    "path": "/incidents/{incident_id}/transitions",
+    "phase3_status": "implemented"
+  },
+  {
+    "method": "POST",
+    "path": "/incidents/{incident_id}/filings",
+    "phase3_status": "deferred"
+  },
+  {
+    "method": "POST",
+    "path": "/incidents/{incident_id}/drafts",
+    "phase3_status": "deferred"
+  },
+  {
+    "method": "POST",
+    "path": "/drafts/{draft_id}/accept",
+    "phase3_status": "deferred"
+  },
+  {
+    "method": "GET",
+    "path": "/incidents/{incident_id}/audit",
+    "phase3_status": "implemented"
+  },
+  {
+    "method": "PUT",
+    "path": "/incidents/{incident_id}/audit",
+    "phase3_status": "implemented"
+  },
+  {
+    "method": "PATCH",
+    "path": "/incidents/{incident_id}/audit",
+    "phase3_status": "implemented"
+  },
+  {
+    "method": "DELETE",
+    "path": "/incidents/{incident_id}/audit",
+    "phase3_status": "implemented"
+  },
+  {
+    "method": "POST",
+    "path": "/groups",
+    "phase3_status": "optional-unimplemented"
+  },
+  {
+    "method": "GET",
+    "path": "/test/report",
+    "phase3_status": "implemented"
+  },
+  {
+    "method": "PATCH",
+    "path": "/test/sessions/{session_id}/settings",
+    "phase3_status": "implemented"
+  }
+]

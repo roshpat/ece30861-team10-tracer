@@ -1,0 +1,167 @@
+import asyncio
+import json
+from concurrent.futures import ThreadPoolExecutor
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator, FormatChecker
+
+from tracer.app import create_app
+from tracer.suite import COMPONENTS, PHASE3_ACS, Suite, cases
+from tracer.validation import ROOT
+
+
+def validate_report(body):
+    spec = json.loads((ROOT / 'contracts/tester-openapi.json').read_text())
+    Draft202012Validator({**spec, '$ref':'#/components/schemas/SuiteReport'}, format_checker=FormatChecker()).validate(body)
+    ids = [r['test_id'] for r in body['results']]
+    assert len(ids) == len(set(ids)) == len(cases())
+    for c in body['coverage'].values():
+        assert c['basis']
+        assert (c['covered'] is None and c['total'] is None) or 0 <= c['covered'] <= c['total']
+
+
+def test_full_black_box_suite_and_report_lifecycle(client):
+    response = client.post('/tester/test/setup', json={'target_url':'http://testserver/system'})
+    assert response.status_code == 201
+    sid = response.json()['session_id']
+    assert client.get('/tester/test/report', params={'session_id':sid}).status_code == 409
+    response = client.post('/tester/test/run', json={'session_id':sid})
+    assert response.status_code == 200, response.text
+    report = response.json()
+    validate_report(report)
+    assert all(r['outcome'] == 'pass' for r in report['results']), report['results']
+    assert report['coverage']['component']['covered'] == len(COMPONENTS)
+    assert report['coverage']['system']['covered'] == len(PHASE3_ACS)
+    assert client.get('/tester/test/report', params={'session_id':sid}).json() == report
+    assert client.post('/tester/test/run', json={'session_id':sid}).status_code == 409
+    assert client.get('/tester/test/report', params={'session_id':sid}).json() == report
+
+
+@pytest.mark.parametrize('payload', [{}, {'target_url':'not-a-url'}, {'target_url':'https://user:pass@example.edu/system'},
+    {'target_url':'https://example.edu/system?key=value'}, {'target_url':'ftp://example.edu/system'},
+    {'target_url':'https://example.edu/system/test'}])
+def test_invalid_target_no_tester_session(client, payload):
+    response = client.post('/tester/test/setup', json=payload)
+    assert response.status_code == 400 and response.json()['source'] == 'tester'
+
+
+def test_unknown_session_and_invalid_run_do_not_consume_session(client):
+    assert client.post('/tester/test/run', json={'session_id':'unknown'}).status_code == 404
+    assert client.get('/tester/test/report?session_id=unknown').status_code == 404
+    assert client.post('/tester/test/run', json={}).status_code == 400
+    assert client.get('/tester/test/report').status_code == 400
+
+
+def mock_app(tmp_path, handler, suite_factory=Suite):
+    factory = lambda target: httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url=target.rstrip('/') + '/')
+    return create_app(tmp_path / 'mock.sqlite3', client_factory=factory, suite_factory=suite_factory)
+
+
+@pytest.mark.parametrize('status,body', [(500,{'message':'Database unavailable','source':'system'}),
+    (409,{'message':'Already exists','source':'system'}), (400,{'message':'Bad setup','source':'system'})])
+def test_setup_forwards_system_errors_and_never_creates_ready_session(tmp_path, status, body):
+    app = mock_app(tmp_path, lambda r: httpx.Response(status, json=body))
+    with TestClient(app) as client:
+        response = client.post('/tester/test/setup', json={'target_url':'https://team-b.example.edu/system'})
+        assert response.status_code == status and response.json() == body
+    with app.state.store.transaction() as db:
+        assert db.execute('SELECT COUNT(*) FROM tester_sessions').fetchone()[0] == 0
+
+
+def test_setup_communication_error(tmp_path):
+    def handler(r):
+        raise httpx.ConnectError('Offline', request=r)
+    app = mock_app(tmp_path, handler)
+    with TestClient(app) as c:
+        response = c.post('/tester/test/setup', json={'target_url':'https://team-b.example.edu/system'})
+        assert response.status_code == 500 and response.json()['source'] == 'communication'
+
+
+def test_setup_wrong_returned_id(tmp_path):
+    app = mock_app(tmp_path, lambda r: httpx.Response(201, json={'session_id':'wrong'}))
+    with TestClient(app) as c:
+        response = c.post('/tester/test/setup', json={'target_url':'https://team-b.example.edu/system'})
+        assert response.status_code == 500 and response.json()['source'] == 'system'
+
+
+class FastSuite(Suite):
+    async def ac01(self):
+        raise AssertionError('Expected a unique ID; received a duplicate')
+    async def ac02(self):
+        raise httpx.ReadTimeout('Offline')
+    async def ac03(self):
+        from tracer.suite import TargetError
+        raise TargetError('Target failed internally')
+    async def noop(self):
+        pass
+    ac06 = ac07 = ac08 = ac09 = ac20 = ac23 = controls = roles_and_headers = transitions_validation = optional = noop
+
+
+def happy_setup(r):
+    if r.url.path.endswith('/test/setup'):
+        return httpx.Response(201, json={'session_id':json.loads(r.content)['session_id']})
+    return httpx.Response(200, json={'session_id':r.url.params['session_id'], 'coverage':{
+        'code':{'covered':2,'total':5,'basis':'Measured target source lines'}}})
+
+
+def test_failed_and_errored_cases_return_200_and_measured_code_coverage(tmp_path):
+    app = mock_app(tmp_path, happy_setup, FastSuite)
+    with TestClient(app) as c:
+        sid = c.post('/tester/test/setup', json={'target_url':'https://team-b.example.edu/system'}).json()['session_id']
+        response = c.post('/tester/test/run', json={'session_id':sid})
+        assert response.status_code == 200
+        report = response.json()
+        validate_report(report)
+        assert [r['outcome'] for r in report['results'][:3]] == ['fail','error','error']
+        assert report['results'][1]['source'] == 'communication'
+        assert report['results'][2]['source'] == 'system'
+        assert report['coverage']['code']['covered'] == 2
+        assert report['coverage']['system']['covered'] == 9  # Coverage is independent of pass/fail.
+
+
+class AbortSuite(FastSuite):
+    async def ac01(self):
+        raise RuntimeError('Injected tester failure')
+
+
+def test_abort_preserves_report_and_consumes_session(tmp_path):
+    app = mock_app(tmp_path, happy_setup, AbortSuite)
+    with TestClient(app) as c:
+        sid = c.post('/tester/test/setup', json={'target_url':'https://team-b.example.edu/system'}).json()['session_id']
+        response = c.post('/tester/test/run', json={'session_id':sid})
+        assert response.status_code == 500 and response.json()['source'] == 'tester'
+        report = c.get('/tester/test/report?session_id=' + sid).json()
+        validate_report(report)
+        assert report['results'][0]['outcome'] == 'error' and report['results'][0]['source'] == 'tester'
+        assert all(r['outcome'] == 'skip' for r in report['results'][1:])
+        assert c.post('/tester/test/run', json={'session_id':sid}).status_code == 409
+
+
+class SlowSuite(FastSuite):
+    async def ac01(self):
+        await asyncio.sleep(0.1)
+
+
+def test_registered_suite_timeout_preserves_report(tmp_path, monkeypatch):
+    monkeypatch.setenv('TRACER_SUITE_TIMEOUT_SECONDS','0.02')
+    app = mock_app(tmp_path, happy_setup, SlowSuite)
+    with TestClient(app) as c:
+        sid = c.post('/tester/test/setup', json={'target_url':'https://team-b.example.edu/system'}).json()['session_id']
+        response = c.post('/tester/test/run', json={'session_id':sid})
+        assert response.status_code == 500
+        report = c.get('/tester/test/report?session_id=' + sid).json()
+        validate_report(report)
+        assert report['results'][0]['outcome'] == 'error'
+        assert report['results'][0]['source'] == 'tester'
+
+
+def test_simultaneous_tester_run_only_executes_once(tmp_path):
+    app = mock_app(tmp_path, happy_setup, SlowSuite)
+    with TestClient(app) as c:
+        sid = c.post('/tester/test/setup', json={'target_url':'https://team-b.example.edu/system'}).json()['session_id']
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = list(pool.map(lambda _: c.post('/tester/test/run', json={'session_id':sid}), range(2)))
+        assert sorted(r.status_code for r in responses) == [200,409]
+        assert c.get('/tester/test/report?session_id=' + sid).status_code == 200
