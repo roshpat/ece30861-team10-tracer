@@ -1,4 +1,4 @@
-"""Generate the proposed Phase 3 contracts from the supplied Phase 2 contract."""
+"""Generate the agreed Phase 3 API descriptions from the archived base schemas."""
 import copy
 import json
 from pathlib import Path
@@ -62,16 +62,16 @@ def operation(method, request, success, statuses, summary, parameters=None):
 
 query = [{'name': 'session_id', 'in': 'query', 'required': True, 'schema': string}]
 system = copy.deepcopy(original)
-system['info']['version'] = '1.1.0-phase3-proposed'
+system['info']['version'] = '1.1.0-phase3'
 system['info']['title'] = 'Tracer Phase 3 System'
-system['info']['description'] = '''Proposed Phase 3 pod profile, requiring pod agreement. Class test controls use tester-supplied session_id. Project identity uses X-Test-Run=session_id. Empty setup uses fixed 2026-10-05 UTC test clock and Domestic registrant. Runs are isolated and persistent. Phase 3 returns due_date:null and flags:[]; domestic Material uses 8-K Item 1.05, FPI Material uses 6-K. Determinations/transitions increment incident version; imports do not. Stale versions are accepted; optional REQ-21 absent. Only determination from UnderAssessment sets materiality. The five documented Phase 3 state edges apply; 33/49 transition pairs are in the Phase 3 suite. Deferred required operations are explicit 501 placeholders, not completed requirements. Error order: identity headers, session lookup, role, incident lookup, body, state. Forbidden methods return 405 after identity/role/incident checks; optional unimplemented routes return 501 before body validation. Control errors have message/source; project errors retain the Phase 2 Error schema. Record timestamps use real UTC server time. Code coverage is unavailable per session and reported as null/null with a basis. Snapshot/report and settings update are pod extensions. No real authentication. Never hard-delete incident/evidence/audit data.'''
-system['servers'] = [{'url': '/system', 'description': 'Mounted system; example deployment: https://team-b.example.edu/system'}]
+system['info']['description'] = '''Agreed Phase 3 API contract. Test controls use tester-supplied session_id; project identity uses X-Test-Run=session_id. Empty setup uses the fixed 2026-10-05 UTC clock and Domestic registrant. Sessions are isolated and persistent. Phase 3 returns due_date:null and flags:[]; domestic Material uses 8-K Item 1.05, FPI Material uses 6-K. Determinations/transitions increment version; imports do not. Optional stale-version rejection is not enabled. Only determination from UnderAssessment writes materiality. The Phase 3 suite exercises 33/49 final workflow pairs. Deferred operations return 501. Error order: identity headers, session lookup, role, incident lookup, body, state. Forbidden methods return 405 after identity/role/incident checks; unavailable optional routes return 501 before body validation. Control errors use message/source; project errors use error/message/field. Record timestamps use real UTC. Per-session code coverage is unavailable and returned as null/null with a reason. Snapshot and settings endpoints are contract extensions. Identity headers are testing conventions, not production authentication. Incident, evidence, and audit records cannot be hard-deleted through the API.'''
+system['servers'] = [{'url': '/system', 'description': 'System base path'}]
 system['components']['schemas'].update(copy.deepcopy(shared))
 system['paths']['/test/setup'] = operation('post', 'SystemSetupRequest', 'SessionId', [201], 'Prepare a new supplied session; duplicate ID returns 409')
 system['paths']['/test/report'] = operation('get', None, 'SystemCoverageReport', [200], 'Read session code coverage without running project operations', query)
-system['paths']['/test/report/{run_id}'] = operation('get', None, 'TestReport', [200], 'Pod extension: read run data snapshot',
+system['paths']['/test/report/{run_id}'] = operation('get', None, 'TestReport', [200], 'Read run data snapshot',
     [{'name': 'run_id', 'in': 'path', 'required': True, 'schema': string}])
-system['paths']['/test/sessions/{session_id}/settings'] = operation('patch', 'SettingsUpdate', 'TestRun', [200], 'Pod extension: update test clock/settings; registrant type is fixed',
+system['paths']['/test/sessions/{session_id}/settings'] = operation('patch', 'SettingsUpdate', 'TestRun', [200], 'Update test clock/settings; registrant type is fixed',
     [{'name': 'session_id', 'in': 'path', 'required': True, 'schema': string}])
 for path, entry in system['paths'].items():
     if path.startswith('/test/'):
@@ -94,9 +94,10 @@ for path, entry in system['paths'].items():
         if path.endswith('/transitions'):
             op['description'] = 'Only DM->DisclosureDelayed, DisclosureDelayed->DM, and DNM->Closed succeed in Phase 3. All other well-formed state targets return 409; determination edges use /determination.'
 system['components']['responses']['NotImplemented']['description'] = 'NOT_IMPLEMENTED: absent optional feature or explicitly deferred Phase 4/5 operation.'
-tester = {'openapi': '3.1.1', 'info': {'title': 'Tracer Phase 3 Tester', 'version': '1.1.0-phase3-proposed',
+tester = {'openapi': '3.1.1', 'info': {'title': 'Tracer Phase 3 Tester', 'version': '1.1.0-phase3',
     'description': 'Class tester interface. One ordered suite per session. Store reports before returning; report lookup never reruns. Setup forwards system errors with original source/status/message. Completed suites return 200 even with failed tests. Aborts return 500 source tester with retrievable partial report. Coverage count relationships and result ID uniqueness are enforced by implementation/tests.'},
-    'servers': [{'url': '/tester', 'description': 'Mounted tester; example deployment: https://team-a.example.edu/tester'}], 'paths': {}, 'components': {'schemas': copy.deepcopy(shared)}}
+    'servers': [{'url': '/tester', 'description': 'Tester base path'}], 'paths': {}, 'components': {'schemas': copy.deepcopy(shared)}}
+tester['info']['description'] = tester['info']['description'].replace('Class tester interface.', 'Agreed tester interface.')
 tester['paths']['/test/setup'] = operation('post', 'TesterSetupRequest', 'SessionId', [201], 'Create session and wait for target preparation')
 tester['paths']['/test/run'] = operation('post', 'SessionId', 'SuiteReport', [200], 'Execute once, store and return the complete suite report')
 tester['paths']['/test/report'] = operation('get', None, 'SuiteReport', [200], 'Retrieve stored suite report; 409 before end', query)
@@ -106,4 +107,4 @@ for name, spec in [('system-openapi', system), ('tester-openapi', tester)]:
     {'method': method.upper(), 'path': path, 'phase3_status': op.get('x-phase3-status','implemented')}
     for path, entry in system['paths'].items() for method, op in entry.items()
     if method in {'get','post','put','patch','delete'}], indent=2)+'\n')
-print('Generated proposed system/tester contracts and operation inventory')
+print('Generated system/tester contracts and operation inventory')
