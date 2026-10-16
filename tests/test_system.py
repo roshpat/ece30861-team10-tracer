@@ -13,6 +13,14 @@ def snap(c, sid='test-session'):
     return c.get('/system/test/report/' + sid).json()
 
 
+def test_landing_page_links_both_apis(client):
+    response = client.get('/')
+    assert response.status_code == 200
+    assert response.headers['content-type'].startswith('text/html')
+    for link in ('href="system/docs"', 'href="tester/docs"', 'href="health"'):
+        assert link in response.text
+
+
 def test_setup_coverage_and_duplicate_no_change(client):
     setup(client)
     before = snap(client)

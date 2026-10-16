@@ -1,11 +1,35 @@
 import os
 
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from .store import Store
 from .system import build_system
 from .tester import build_tester
+
+# Static landing page so the bare base URL points visitors at the APIs instead of a 404.
+LANDING = '''<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tracer - Team 10</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;line-height:1.5;
+color:#1a1a1a;background:#fff}
+a{color:#0b5cad}code{background:#f2f2f2;padding:0 .25rem;border-radius:3px}
+li{margin:.5rem 0}
+@media (prefers-color-scheme:dark){body{color:#e6e6e6;background:#151515}a{color:#7ab7ff}code{background:#2a2a2a}}
+</style></head><body>
+<h1>Tracer &mdash; Team 10</h1>
+<p>Phase 3 service for tracking cybersecurity incidents, evidence, human materiality
+determinations and an append-only audit trail (SEC Form 8-K Item 1.05).</p>
+<ul>
+<li><a href="system/docs">System API docs</a> &mdash; base URL <code>/system</code></li>
+<li><a href="tester/docs">Tester API docs</a> &mdash; base URL <code>/tester</code></li>
+<li><a href="health">Health check</a></li>
+</ul>
+<p>System operations need the <code>X-Test-Run</code>, <code>X-User-Id</code> and
+<code>X-User-Role</code> headers; start a session with <code>POST /system/test/setup</code>.</p>
+</body></html>'''
 
 
 def create_app(db_path=None, client_factory=None, suite_factory=None):
@@ -25,6 +49,10 @@ def create_app(db_path=None, client_factory=None, suite_factory=None):
     app.mount('/system', system)
     app.mount('/tester', tester)
     app.state.system, app.state.tester = system, tester
+
+    @app.get('/', include_in_schema=False)
+    async def landing():
+        return HTMLResponse(LANDING)
 
     @app.get('/health')
     async def health():
