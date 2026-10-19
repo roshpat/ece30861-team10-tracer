@@ -33,6 +33,16 @@ see [database and deployment configuration](docs/vercel-preparation.md).
 | Tester | `/tester` | `/tester/docs` |
 | Database health | `/health` | Returns 503 when storage is unavailable |
 
+Deployed services:
+
+- System: https://tracer-team10.vercel.app/system
+- Tester: https://tracer-team10.vercel.app/tester
+- System documentation: https://tracer-team10.vercel.app/system/docs
+- Tester documentation: https://tracer-team10.vercel.app/tester/docs
+
+`GET /system` and `GET /tester` return service name, version, status, and
+documentation URL. Use `/health` to check database readiness.
+
 Both API applications serve `/openapi.json` relative to their base paths.
 System operations use `X-Test-Run`, `X-User-Id`, and `X-User-Role` headers.
 These are testing identity conventions rather than production authentication.
@@ -83,6 +93,6 @@ behavior; it does not imply that every feature is implemented.
 | `TRACER_PROJECT_TIMEOUT_SECONDS` | Per-target request timeout; defaults to 10 |
 | `TRACER_SUITE_TIMEOUT_SECONDS` | Suite timeout; defaults to 120 |
 
-Vercel configuration is prepared, but deployment is not connected. Setup
-credentials belong only in the owner-operated database setup environment.
-Follow the [deployment guide](docs/vercel-preparation.md) when ready.
+The application is deployed on Vercel. Setup credentials belong only in the
+owner-operated database setup environment. See the
+[deployment guide](docs/vercel-preparation.md) for configuration details.

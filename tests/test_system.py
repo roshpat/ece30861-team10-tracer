@@ -21,6 +21,23 @@ def test_landing_page_links_both_apis(client):
         assert link in response.text
 
 
+@pytest.mark.parametrize('service', ['system', 'tester'])
+def test_service_base_metadata_without_redirect_or_session(client, app, service):
+    response = client.get('/' + service, follow_redirects=False)
+    assert response.status_code == 200
+    assert response.headers['content-type'].startswith('application/json')
+    assert response.json() == {
+        'service': getattr(app.state, service).title,
+        'version': '1.1.0-phase3', 'status': 'ok',
+        'documentation_url': f'http://testserver/{service}/docs',
+    }
+    assert client.get(response.json()['documentation_url']).status_code == 200
+    assert client.get(f'/{service}/openapi.json').status_code == 200
+    with app.state.store.transaction() as db:
+        assert db.execute('SELECT COUNT(*) FROM runs').fetchone()[0] == 0
+        assert db.execute('SELECT COUNT(*) FROM tester_sessions').fetchone()[0] == 0
+
+
 def test_setup_coverage_and_duplicate_no_change(client):
     setup(client)
     before = snap(client)

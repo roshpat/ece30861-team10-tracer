@@ -1,6 +1,6 @@
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from .store import Store
@@ -46,6 +46,19 @@ def create_app(db_path=None, client_factory=None, suite_factory=None):
     if suite_factory:
         options['suite_factory'] = suite_factory
     tester = build_tester(store, **options)
+
+    # Exact base paths must precede mounts to avoid a trailing-slash redirect.
+    # Metadata is public; /health remains the database readiness check.
+    @app.get('/system', include_in_schema=False)
+    async def system_info(request: Request):
+        return {'service': system.title, 'version': app.version, 'status': 'ok',
+                'documentation_url': str(request.base_url) + 'system/docs'}
+
+    @app.get('/tester', include_in_schema=False)
+    async def tester_info(request: Request):
+        return {'service': tester.title, 'version': app.version, 'status': 'ok',
+                'documentation_url': str(request.base_url) + 'tester/docs'}
+
     app.mount('/system', system)
     app.mount('/tester', tester)
     app.state.system, app.state.tester = system, tester
