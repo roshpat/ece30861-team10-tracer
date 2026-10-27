@@ -8,6 +8,11 @@ from pathlib import Path
 from .validation import ORIGINAL, ROOT, validate
 
 STATES = ORIGINAL['components']['schemas']['State']['enum']
+
+
+def instant(value):
+    # The contract only requires RFC 3339 date-time, so 'Z' and '+00:00' name the same instant.
+    return datetime.fromisoformat(value.replace('Z', '+00:00'))
 COMPONENTS = ['session_control', 'incident_storage', 'evidence_ingestion', 'workflow', 'audit']
 PHASE3_ACS = ['AC-01', 'AC-02', 'AC-03', 'AC-06', 'AC-07', 'AC-08', 'AC-09', 'AC-20', 'AC-23']
 
@@ -38,16 +43,17 @@ class Suite:
             self.components.add('workflow')
         elif path.endswith('/audit'):
             self.components.add('audit')
-        if response.status_code >= 500 and response.status_code != status:
+        allowed = status if isinstance(status, tuple) else (status,)
+        if response.status_code >= 500 and response.status_code not in allowed:
             raise TargetError(f'{method} {path}: target returned unexpected {response.status_code}')
-        assert response.status_code == status, f'{method} {path}: expected {status}, got {response.status_code}: {response.text[:250]}'
+        assert response.status_code in allowed, f'{method} {path}: expected {status}, got {response.status_code}: {response.text[:250]}'
         try:
             body = response.json()
         except ValueError:
             raise TargetError(f'{method} {path}: target did not return JSON')
         if code:
             assert body.get('error') == code, f'Expected {code}, received {body}'
-        if status < 400 and path.startswith('/incidents'):
+        if response.status_code < 400 and path.startswith('/incidents'):
             self.components.add('incident_storage')
         return body
 
@@ -105,7 +111,7 @@ class Suite:
         e = await self.imported(i)
         end = datetime.now(timezone.utc)
         validate('EvidenceItem', e)
-        actual = datetime.fromisoformat(e['imported_at'].replace('Z', '+00:00'))
+        actual = instant(e['imported_at'])
         assert start.timestamp() - 5 <= actual.timestamp() <= end.timestamp() + 5
         assert e['source'] == 'ticketing' and e['imported_by'] == 'tester-user'
         got = await self.call('GET', f"/incidents/{i['incident_id']}")
@@ -123,7 +129,7 @@ class Suite:
                 assert e['source'] == source and e['incident_id'] == i['incident_id']
                 assert e['source_ref'] == raw['ticket_id' if source == 'ticketing' else 'alert_id']
                 assert e['summary'] == raw['summary' if source == 'ticketing' else 'rule_name']
-                assert e['observed_at'] == raw['created_at' if source == 'ticketing' else 'detected_at']
+                assert instant(e['observed_at']) == instant(raw['created_at' if source == 'ticketing' else 'detected_at'])
             all_items += response['evidence']
         assert len({e['evidence_id'] for e in all_items}) == 40
         self.components.add('evidence_ingestion')
@@ -234,7 +240,8 @@ class Suite:
         for entry in entries:
             validate('AuditEntry', entry)
             assert entry['user_id'] == 'tester-user' and entry['target_id'] == i['incident_id']
-        assert [entry['timestamp'] for entry in entries] == sorted(entry['timestamp'] for entry in entries)
+        times = [instant(entry['timestamp']) for entry in entries]
+        assert times == sorted(times)
         assert entries[-2]['before']['version'] == 1 and entries[-2]['after']['version'] == 2
         assert entries[-1]['before'] == {'state': 'DeterminedMaterial', 'version': 2}
         assert entries[-1]['after'] == {'state': 'DisclosureDelayed', 'version': 3}
@@ -248,7 +255,8 @@ class Suite:
         duplicate = await self.call('POST', '/test/setup', {'session_id': self.sid, 'setup': {}}, status=409)
         assert duplicate.get('source') == 'system' and duplicate.get('message')
         snap = await self.snapshot()
-        await self.call('PATCH', f'/test/sessions/{self.sid}/settings', {'registrant_type': 'FPI'}, status=400)
+        # The settings PATCH is a pod extension the Phase 3 tester plan does not require; 501 is acceptable.
+        await self.call('PATCH', f'/test/sessions/{self.sid}/settings', {'registrant_type': 'FPI'}, status=(400, 501))
         assert await self.snapshot() == snap
         coverage = await self.call('GET', '/test/report?session_id=' + self.sid)
         assert coverage['session_id'] == self.sid
@@ -265,6 +273,9 @@ class Suite:
             del h[missing]
             result = await self.call('GET', f"/incidents/{i['incident_id']}", status=400, code='VALIDATION_ERROR', headers=h)
             assert result['field'] == missing
+        unknown = await self.unchanged('POST', '/incidents', {'title': 'test', 'discovery_date': '2026-10-01'},
+                                       role='Auditor')
+        assert unknown['field'] == 'X-User-Role'
         await self.call('GET', f"/incidents/{i['incident_id']}", run='unknown-' + uuid.uuid4().hex,
                          status=404, code='NOT_FOUND')
 

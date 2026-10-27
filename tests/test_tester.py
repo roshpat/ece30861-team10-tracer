@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -52,6 +53,32 @@ def test_unknown_session_and_invalid_run_do_not_consume_session(client):
     assert client.get('/tester/test/report?session_id=unknown').status_code == 404
     assert client.post('/tester/test/run', json={}).status_code == 400
     assert client.get('/tester/test/report').status_code == 400
+
+
+class OffsetUtcWithoutSettings(httpx.AsyncBaseTransport):
+    """A conforming target that writes UTC as +00:00 and does not build the optional settings PATCH."""
+    def __init__(self, app):
+        self.inner = httpx.ASGITransport(app=app)
+
+    async def handle_async_request(self, request):
+        if request.method == 'PATCH' and '/test/sessions/' in request.url.path:
+            return httpx.Response(501, json={'message': 'Settings are not implemented', 'source': 'system'})
+        response = await self.inner.handle_async_request(request)
+        text = re.sub(r'(T\d{2}:\d{2}:\d{2}(?:\.\d+)?)Z"', r'\1+00:00"', (await response.aread()).decode())
+        return httpx.Response(response.status_code, headers={'content-type': response.headers['content-type']},
+                              content=text.encode())
+
+
+def test_suite_passes_target_with_offset_utc_and_no_settings_patch(tmp_path):
+    box = {}
+    factory = lambda target: httpx.AsyncClient(transport=OffsetUtcWithoutSettings(box['app']),
+                                               base_url=target.rstrip('/') + '/', timeout=10)
+    box['app'] = create_app(tmp_path / 'offset.sqlite3', client_factory=factory)
+    with TestClient(box['app']) as c:
+        sid = c.post('/tester/test/setup', json={'target_url':'http://testserver/system'}).json()['session_id']
+        report = c.post('/tester/test/run', json={'session_id':sid}).json()
+    validate_report(report)
+    assert all(r['outcome'] == 'pass' for r in report['results']), report['results']
 
 
 def mock_app(tmp_path, handler, suite_factory=Suite):

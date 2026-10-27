@@ -39,6 +39,9 @@ def identity(request, db, roles, iid=None):
     for header in ('X-User-Id', 'X-User-Role', 'X-Test-Run'):
         if not request.headers.get(header, '').strip():
             fail(header, 'Required identity header is missing or empty')
+    if request.headers['X-User-Role'] not in ALL:
+        # The contract's Role enum makes an unknown role invalid input, not a forbidden role.
+        fail('X-User-Role', 'X-User-Role must be Responder, DisclosureApprover or Board')
     sid = request.headers['X-Test-Run']
     run = Store.run(db, sid)
     if run is None:

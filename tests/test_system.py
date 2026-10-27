@@ -106,6 +106,20 @@ def test_validation_precedence(client):
     assert response.status_code == 400 and response.json()['field'] == 'body'
 
 
+def test_unknown_role_is_validation_error_before_session_lookup(client):
+    setup(client)
+    i = create(client)
+    before = snap(client)
+    for sid in ('test-session', 'unknown-session'):
+        response = client.post('/system/incidents', headers=headers(sid, 'Auditor'),
+                               json={'title': 'Synthetic incident', 'discovery_date': '2026-10-01'})
+        assert response.status_code == 400
+        assert response.json()['error'] == 'VALIDATION_ERROR' and response.json()['field'] == 'X-User-Role'
+    response = client.get('/system/incidents/' + i['incident_id'], headers=headers(role='auditor'))
+    assert response.status_code == 400
+    assert snap(client) == before
+
+
 def test_database_audit_is_append_only_and_persistent(client, app):
     setup(client)
     create(client)
