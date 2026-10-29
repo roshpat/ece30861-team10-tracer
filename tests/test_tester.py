@@ -78,8 +78,8 @@ def test_suite_passes_target_with_offset_utc_and_no_settings_patch(tmp_path):
         sid = c.post('/tester/test/setup', json={'target_url':'http://testserver/system'}).json()['session_id']
         report = c.post('/tester/test/run', json={'session_id':sid}).json()
     validate_report(report)
-    clocked = {'T-AC10', 'T-AC11', 'T-AC12', 'T-AC13', 'T-AC15'}
-    assert all(r['outcome'] == ('skip' if r['test_id'] in clocked else 'pass') for r in report['results']), report['results']
+    clocked = ('T-AC10-', 'T-AC11-', 'T-AC12-', 'T-AC13-', 'T-AC15-')  # Whole cases skip without clock control.
+    assert all(r['outcome'] == ('skip' if r['test_id'].startswith(clocked) else 'pass') for r in report['results']),         [r for r in report['results'] if r['outcome'] != 'pass']
     assert all('clock control' in r['message'] for r in report['results'] if r['outcome'] == 'skip')
     assert report['coverage']['system']['covered'] == len(SYSTEM_ACS) - len(clocked)
 
@@ -196,3 +196,26 @@ def test_simultaneous_tester_run_only_executes_once(tmp_path):
             responses = list(pool.map(lambda _: c.post('/tester/test/run', json={'session_id':sid}), range(2)))
         assert sorted(r.status_code for r in responses) == [200,409]
         assert c.get('/tester/test/report?session_id=' + sid).status_code == 200
+
+
+class PartialSuite(FastSuite):
+    async def ac03(self):
+        async with self.check('T-AC03-ticketing'):
+            raise AssertionError('First check fails')
+        async with self.check('T-AC03-siem'):
+            pass
+        async with self.check('T-AC03-distinct-ids'):
+            pass
+
+
+def test_failed_check_does_not_hide_later_checks(tmp_path):
+    app = mock_app(tmp_path, happy_setup, PartialSuite)
+    with TestClient(app) as c:
+        sid = c.post('/tester/test/setup', json={'target_url':'https://team-b.example.edu/system'}).json()['session_id']
+        report = c.post('/tester/test/run', json={'session_id':sid}).json()
+    validate_report(report)
+    outcomes = {r['test_id']: r for r in report['results']}
+    assert [outcomes[t]['outcome'] for t in ('T-AC03-ticketing', 'T-AC03-siem', 'T-AC03-distinct-ids')] == ['fail', 'pass', 'pass']
+    assert outcomes['T-AC03-ticketing']['message'] == 'First check fails'
+    # A case that records nothing reports each planned check as a tester error, never a silent pass.
+    assert all(r['outcome'] == 'error' and r['source'] == 'tester' for t, r in outcomes.items() if t.startswith('T-AC06-'))
