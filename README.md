@@ -90,10 +90,12 @@ python -m coverage report
 ```
 
 CI checks regression tests, PostgreSQL integration and permissions, and repository
-history for secrets. The HTTP suite contains 20 cases covering AC-01 to AC-03,
-AC-06 to AC-15, AC-20, AC-22 and AC-23 (all 49 AC-06 state pairs). Clock-dependent
-cases are reported as `skip` when a target has no settings PATCH, and AC-10/AC-22
-are skipped when the target does not list REQ-09/REQ-21 as built. AC-11's
+history for secrets. The HTTP suite reports 156 individual checks covering AC-01
+to AC-03, AC-06 to AC-15, AC-20, AC-22 and AC-23 (one per AC-06 state pair, one per
+refused edit/delete and role, one per invalid input). Each check is its own result,
+so one failure does not hide the checks after it. Clock-dependent checks are
+reported as `skip` when a target has no settings PATCH, and AC-10/AC-22 are skipped
+when the target does not list REQ-09/REQ-21 as built. AC-11's
 730-date comparison against the `holidays` library runs in the unit tests.
 Coverage measures exercised behavior; it does not imply that every feature is
 implemented.
@@ -106,7 +108,7 @@ implemented.
 | `TRACER_DB_PATH` | Local SQLite path; defaults to `data/tracer.sqlite3` |
 | `TRACER_APPROVED_TARGETS` | Comma-separated allowed system base URLs for the tester |
 | `TRACER_PROJECT_TIMEOUT_SECONDS` | Per-target request timeout; defaults to 10 |
-| `TRACER_SUITE_TIMEOUT_SECONDS` | Suite timeout; defaults to 120 |
+| `TRACER_SUITE_TIMEOUT_SECONDS` | Suite timeout; defaults to 120. Raise it (e.g. 600) when a local tester targets a remote system, since every request then crosses the internet |
 
 The application is deployed on Vercel. Setup credentials belong only in the
 owner-operated database setup environment. See the

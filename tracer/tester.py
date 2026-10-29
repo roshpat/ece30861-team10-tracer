@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from .suite import COMPONENTS, SYSTEM_ACS, SkipTest, Suite, TargetError, cases
+from .suite import COMPONENTS, SYSTEM_ACS, Suite, TargetError, cases, outcome, plan
 from .system import COVERAGE
 from .validation import APIError, decode, fail
 
@@ -61,6 +61,11 @@ def empty_report(sid, target):
                    'basis': 'Phase 3-4 API acceptance criteria; at least one planned check attempted per AC; skipped '
                             'optional ACs not counted; AC-09/23 API portions only; AC-12 dashboard is a demonstration'},
     }}
+
+
+def unreported(suite, ids):
+    done = {r['test_id'] for r in suite.results}
+    return [test_id for test_id in ids if test_id not in done]
 
 
 def validate_code_coverage(value):
@@ -128,35 +133,30 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
         report = empty_report(sid, target)
         aborted = False
         suite = None
-        current_test = None
+        current_ids = []
         try:
             async with client(target) as c:
                 suite = suite_factory(c, sid)
+                report['results'] = suite.results  # Checks record into the report as they finish.
                 suite.components.add('session_control')  # Target preparation already succeeded.
-                for test_id, method, acs in cases():
-                    current_test = test_id
+                for method, acs, ids in plan():
+                    current_ids = ids
                     suite.acs.update(acs)
                     try:
                         await getattr(suite, method)()
-                        result = {'test_id': test_id, 'outcome': 'pass', 'message': 'All expected checks passed.'}
-                    except SkipTest as exc:
-                        suite.acs.difference_update(acs)
-                        result = {'test_id': test_id, 'outcome': 'skip', 'message': str(exc)}
-                    except AssertionError as exc:
-                        result = {'test_id': test_id, 'outcome': 'fail', 'message': str(exc) or 'Assertion did not match.'}
-                    except APIError as exc:
-                        result = {'test_id': test_id, 'outcome': 'fail',
-                                  'message': 'Response schema mismatch: ' + exc.body['message']}
-                    except TargetError as exc:
-                        result = {'test_id': test_id, 'outcome': 'error', 'source': exc.source, 'message': str(exc)}
-                    except httpx.RequestError as exc:
-                        result = {'test_id': test_id, 'outcome': 'error', 'source': 'communication',
-                                  'message': type(exc).__name__ + ': no target response was available.'}
                     except Exception as exc:
-                        report['results'].append({'test_id': test_id, 'outcome': 'error', 'source': 'tester',
-                                                  'message': 'Tester aborted: ' + type(exc).__name__})
-                        raise
-                    report['results'].append(result)
+                        # Raised outside any check (shared setup, or a whole-case skip): it decides
+                        # every check of this case that has not reported yet.
+                        result = outcome(exc)
+                        if result is None:
+                            raise
+                        for test_id in unreported(suite, ids):
+                            suite.record(test_id, result)
+                    for test_id in unreported(suite, ids):
+                        suite.record(test_id, {'outcome': 'error', 'source': 'tester',
+                                               'message': 'Planned check was not executed by the suite.'})
+                    if all(r['outcome'] == 'skip' for r in suite.results if r['test_id'] in ids):
+                        suite.acs.difference_update(acs)
                     report['coverage']['component']['covered'] = len(suite.components)
                     report['coverage']['system']['covered'] = len(suite.acs)
                     with store.transaction() as db:
@@ -174,9 +174,10 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
                         'basis': 'Source lines; system coverage retrieval unavailable: ' + type(exc).__name__}
         except (Exception, asyncio.CancelledError):
             aborted = True
-            if current_test and not any(r['test_id'] == current_test for r in report['results']):
-                report['results'].append({'test_id': current_test, 'outcome': 'error', 'source': 'tester',
-                                          'message': 'Tester aborted while evaluating this test.'})
+            pending = unreported(suite, current_ids) if suite else current_ids
+            if pending:
+                report['results'].append({'test_id': pending[0], 'outcome': 'error', 'source': 'tester',
+                                          'message': 'Tester aborted while evaluating this check.'})
             logger.exception('Suite aborted for session %s', sid)
         finally:
             if suite is not None:
