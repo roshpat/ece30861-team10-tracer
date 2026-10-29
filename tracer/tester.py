@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from .suite import COMPONENTS, PHASE3_ACS, Suite, TargetError, cases
+from .suite import COMPONENTS, SYSTEM_ACS, SkipTest, Suite, TargetError, cases
 from .system import COVERAGE
 from .validation import APIError, decode, fail
 
@@ -56,9 +56,10 @@ def validate_sid(data):
 def empty_report(sid, target):
     return {'session_id': sid, 'target_url': target, 'results': [], 'coverage': {
         'code': dict(COVERAGE),
-        'component': {'covered': 0, 'total': len(COMPONENTS), 'basis': 'Phase 3 pod components: ' + ', '.join(COMPONENTS)},
-        'system': {'covered': 0, 'total': len(PHASE3_ACS),
-                   'basis': 'Phase 3 API acceptance criteria; at least one planned check attempted per AC; AC-06 partial (33/49); AC-09/23 API portions only'},
+        'component': {'covered': 0, 'total': len(COMPONENTS), 'basis': 'Phase 4 pod components: ' + ', '.join(COMPONENTS)},
+        'system': {'covered': 0, 'total': len(SYSTEM_ACS),
+                   'basis': 'Phase 3-4 API acceptance criteria; at least one planned check attempted per AC; skipped '
+                            'optional ACs not counted; AC-09/23 API portions only; AC-12 dashboard is a demonstration'},
     }}
 
 
@@ -74,7 +75,7 @@ def validate_code_coverage(value):
 
 
 def build_tester(store, client_factory=None, suite_factory=Suite):
-    app = FastAPI(title='Tracer Phase 3 Tester')
+    app = FastAPI(title='Tracer Phase 4 Tester')
     app.state.tasks = {}
     timeout = float(os.environ.get('TRACER_PROJECT_TIMEOUT_SECONDS', '10'))
     suite_limit = float(os.environ.get('TRACER_SUITE_TIMEOUT_SECONDS', '120'))
@@ -138,6 +139,9 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
                     try:
                         await getattr(suite, method)()
                         result = {'test_id': test_id, 'outcome': 'pass', 'message': 'All expected checks passed.'}
+                    except SkipTest as exc:
+                        suite.acs.difference_update(acs)
+                        result = {'test_id': test_id, 'outcome': 'skip', 'message': str(exc)}
                     except AssertionError as exc:
                         result = {'test_id': test_id, 'outcome': 'fail', 'message': str(exc) or 'Assertion did not match.'}
                     except APIError as exc:

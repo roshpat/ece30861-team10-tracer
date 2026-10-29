@@ -1,13 +1,15 @@
-"""Phase 3 project behavior. Test controls follow the class session interface."""
+"""Phase 4 project behavior. Test controls follow the class session interface."""
 import copy
 import json
 import re
 import uuid
+from datetime import datetime, time, timedelta, timezone
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
+from .businessdays import add_business_days, business_days_left
 from .store import Store
 from .validation import APIError, ORIGINAL, day, decode, fail, timestamp, utcnow, validate
 
@@ -16,8 +18,41 @@ WRITERS = {'Responder', 'DisclosureApprover'}
 APPROVER = {'DisclosureApprover'}
 COVERAGE = {'covered': None, 'total': None,
             'basis': 'Source lines for this session; per-session target instrumentation unavailable'}
-ALLOWED = {('DeterminedMaterial', 'DisclosureDelayed'),
-           ('DisclosureDelayed', 'DeterminedMaterial'), ('DeterminedNotMaterial', 'Closed')}
+ALLOWED = {('DeterminedMaterial', 'DisclosureDelayed'), ('DisclosureDelayed', 'DeterminedMaterial'),
+           ('DeterminedNotMaterial', 'Closed'), ('DisclosureRecorded', 'AmendmentPending'),
+           ('DisclosureRecorded', 'Closed')}
+# Filing moves these states to DisclosureRecorded; in them the required filing is still missing.
+FILING_FROM = {'DeterminedMaterial', 'DisclosureDelayed', 'AmendmentPending'}
+OPTIONAL = ['REQ-09', 'REQ-21']
+
+
+def flags(incident, run):
+    """Contract Section 3.2.3: computed from the session clock on every read, never stored."""
+    now = timestamp(run['test_now'], 'test_now')
+    out = []
+    if incident['state'] == 'UnderAssessment':
+        start = datetime.combine(day(incident['discovery_date']), time(0), tzinfo=timezone.utc)
+        if now > start + timedelta(days=run.get('at_risk_threshold_days', 7)):
+            out.append('at_risk')
+    if incident.get('due_date') and incident['state'] in FILING_FROM:
+        today, due = now.date(), day(incident['due_date'])
+        if today > due:
+            out.append('overdue')
+        elif business_days_left(today, due) <= 1:
+            out.append('warning')
+    return out
+
+
+def present(incident, run):
+    return {**incident, 'flags': flags(incident, run)}
+
+
+def check_version(data, incident):
+    # REQ-21: checked after body validation and before state rules, so a stale save
+    # is reported as stale even when the newer version also changed the state.
+    if data['version'] != incident['version']:
+        raise APIError(409, 'STALE_VERSION', f"Incident is at version {incident['version']}, "
+                       f"not {data['version']}; reload the incident and retry")
 
 
 def local_path(request):
@@ -55,7 +90,7 @@ def identity(request, db, roles, iid=None):
 
 
 def build_system(store):
-    app = FastAPI(title='Tracer Phase 3 System')
+    app = FastAPI(title='Tracer Phase 4 System')
     app.state.store = store
 
     @app.exception_handler(APIError)
@@ -100,7 +135,7 @@ def build_system(store):
                    'registrant_type': settings['registrant_type'],
                    'at_risk_threshold_days': settings.get('at_risk_threshold_days', 7),
                    'llm_base_url': settings.get('llm_base_url', 'https://llm-stub.example/v1'),
-                   'implemented_optional': []}
+                   'implemented_optional': list(OPTIONAL)}
             db.execute('INSERT INTO runs VALUES(?,?)', (sid, json.dumps(run)))
         return {'session_id': sid}
 
@@ -119,7 +154,9 @@ def build_system(store):
         with store.transaction() as db:
             if not Store.run(db, run_id):
                 raise APIError(404, 'NOT_FOUND', 'Unknown test session')
-            return Store.snapshot(db, run_id)
+            data = Store.snapshot(db, run_id)
+            data['incidents'] = [present(i, data['run']) for i in data['incidents']]
+            return data
 
     @app.patch('/test/sessions/{session_id}/settings')
     async def settings_update(session_id: str, request: Request):
@@ -148,21 +185,23 @@ def build_system(store):
         forbidden = method in {'PUT', 'DELETE'} and (path.endswith('/audit') or
                      bool(re.fullmatch(r'/incidents/[^/]+', path)) or '/evidence/' in path)
         forbidden |= method == 'PATCH' and path.endswith('/audit')
-        deferred = path.endswith(('/filings', '/drafts', '/accept'))
-        roles = ALL if method == 'GET' or forbidden else APPROVER if (
-            path.endswith(('/determination', '/transitions')) or deferred) else WRITERS
+        deferred = path.endswith(('/drafts', '/accept'))
+        # Replace/delete is not a Responder or Board operation, so those roles get 403 before the
+        # approver's 405 (contract role rule and error order; agreed with Team 7 after cross-testing).
+        roles = ALL if method == 'GET' else APPROVER if (
+            forbidden or deferred or path.endswith(('/determination', '/transitions', '/filings'))) else WRITERS
         with store.transaction() as db:
             sid, run, incident, user = identity(request, db, roles, iid)
             if forbidden:
                 raise APIError(405, 'METHOD_NOT_ALLOWED', 'Records cannot be replaced or hard-deleted')
             if deferred:
-                raise APIError(501, 'NOT_IMPLEMENTED', 'Required capability deferred to Phase 4/5')
+                raise APIError(501, 'NOT_IMPLEMENTED', 'Required capability deferred to Phase 5')
             if method == 'GET':
                 if path.endswith('/audit'):
                     entries = [json.loads(r['data']) for r in db.execute(
                         'SELECT data FROM audit WHERE run_id=? AND incident_id=? ORDER BY seq', (sid, iid))]
                     return {'entries': entries}
-                return incident
+                return present(incident, run)
             if path == '/groups' or method == 'PATCH':
                 raise APIError(501, 'NOT_IMPLEMENTED', 'Optional capability not implemented')
             data = decode(raw)
@@ -176,7 +215,7 @@ def build_system(store):
                             'flags': [], 'filings': [], 'evidence': [], 'group_id': None, 'version': 1}
                 Store.save_incident(db, sid, incident)
                 audit(db, sid, user, 'create_incident', incident['incident_id'], None, incident)
-                return JSONResponse(incident, status_code=201)
+                return JSONResponse(present(incident, run), status_code=201)
             if path.endswith('/evidence/import'):
                 # Validate source and items separately to provide precise indexed field errors.
                 if data.get('source') not in {'ticketing', 'siem'}:
@@ -213,6 +252,7 @@ def build_system(store):
                 evidence_ids = {e['evidence_id'] for e in incident['evidence']}
                 if not set(data['evidence_refs']) <= evidence_ids:
                     fail('evidence_refs', 'Every evidence reference must belong to this incident')
+                check_version(data, incident)
                 if incident['state'] != 'UnderAssessment':
                     raise APIError(409, 'INVALID_TRANSITION', 'Determinations require UnderAssessment')
                 before = {k: copy.deepcopy(incident[k]) for k in (
@@ -222,24 +262,78 @@ def build_system(store):
                 incident['determination'].update(recorded_by=user, recorded_at=utcnow())
                 material = data['decision'] == 'Material'
                 incident['state'] = 'DeterminedMaterial' if material else 'DeterminedNotMaterial'
-                incident['required_form'] = ('8-K Item 1.05' if run['registrant_type'] == 'Domestic'
-                                             else '6-K') if material else None
+                domestic = run['registrant_type'] == 'Domestic'
+                incident['required_form'] = ('8-K Item 1.05' if domestic else '6-K') if material else None
+                # REQ-10/REQ-12: only domestic material incidents run the four-business-day clock.
+                incident['due_date'] = (add_business_days(day(data['determination_date']), 4).isoformat()
+                                        if material and domestic else None)
                 incident['version'] += 1
                 Store.save_incident(db, sid, incident)
                 audit(db, sid, user, 'record_determination', iid, before,
                       {k: incident[k] for k in before})
-                return incident
+                return present(incident, run)
             if path.endswith('/transitions'):
                 validate('TransitionRequest', data)
+                check_version(data, incident)
                 if (incident['state'], data['to']) not in ALLOWED:
                     raise APIError(409, 'INVALID_TRANSITION', 'State pair is not allowed through transitions')
-                before = {'state': incident['state'], 'version': incident['version']}
+                fields = ('state', 'required_form', 'due_date', 'version')
+                before = {k: incident[k] for k in fields}
+                extra = {}
+                if data['to'] == 'AmendmentPending':
+                    # REQ-14: previously unavailable Item 1.05(a) information is now available.
+                    latest = incident['filings'][-1]
+                    for field in ('info_available_date', 'elements'):
+                        if field not in data:
+                            fail(field, f'{field} is required when to is AmendmentPending')
+                    if not (day(latest['filing_date']) <= day(data['info_available_date']) <=
+                            timestamp(run['test_now'], 'test_now').date()):
+                        fail('info_available_date', 'Date must be between the latest filing and test today')
+                    if not set(data['elements']) <= set(latest['unavailable_elements']):
+                        fail('elements', "Elements must be marked unavailable in the latest filing")
+                    domestic = run['registrant_type'] == 'Domestic'
+                    incident['required_form'] = '8-K/A' if domestic else '6-K'
+                    incident['due_date'] = (add_business_days(day(data['info_available_date']), 4).isoformat()
+                                            if domestic else None)
+                    extra = {k: data[k] for k in ('info_available_date', 'elements')}
                 incident['state'] = data['to']
                 incident['version'] += 1
                 Store.save_incident(db, sid, incident)
-                audit(db, sid, user, 'transition', iid, before,
-                      {'state': incident['state'], 'version': incident['version']})
-                return incident
+                # Audit before/after hold only the fields this action changed.
+                changed = [k for k in fields if before[k] != incident[k]]
+                audit(db, sid, user, 'transition', iid, {k: before[k] for k in changed},
+                      {**{k: incident[k] for k in changed}, **extra})
+                return present(incident, run)
+            if path.endswith('/filings'):
+                validate('FilingRequest', data)
+                today = timestamp(run['test_now'], 'test_now').date()
+                if day(data['filing_date']) > today:
+                    fail('filing_date', 'Filing date cannot be after test today')
+                check_version(data, incident)
+                if incident['state'] not in FILING_FROM:
+                    raise APIError(409, 'INVALID_TRANSITION', 'No filing is outstanding in this state')
+                if data['form_type'] != incident['required_form']:
+                    fail('form_type', f"form_type must be the required form {incident['required_form']}")
+                if day(data['filing_date']) < day(incident['determination']['determination_date']):
+                    fail('filing_date', 'Filing date cannot be before the determination date')
+                home = data.get('home_disclosure_date')
+                if data['form_type'] == '6-K':
+                    # REQ-12: the FPI's home-country disclosure date replaces the 8-K clock.
+                    if home is None:
+                        fail('home_disclosure_date', 'home_disclosure_date is required for Form 6-K')
+                    if day(home) > today:
+                        fail('home_disclosure_date', 'Home disclosure date cannot be after test today')
+                filing = {k: data[k] for k in ('form_type', 'filing_date', 'accession_number')}
+                filing.update(unavailable_elements=data.get('unavailable_elements', []),
+                              home_disclosure_date=home, recorded_by=user, recorded_at=utcnow())
+                before = {'state': incident['state'], 'version': incident['version']}
+                incident['filings'].append(filing)
+                incident['state'] = 'DisclosureRecorded'
+                incident['version'] += 1
+                Store.save_incident(db, sid, incident)
+                audit(db, sid, user, 'record_filing', iid, before,
+                      {'state': incident['state'], 'version': incident['version'], 'filing': filing})
+                return JSONResponse(present(incident, run), status_code=201)
             raise APIError(404, 'NOT_FOUND', 'Unknown operation')
 
     for path, entry in ORIGINAL['paths'].items():

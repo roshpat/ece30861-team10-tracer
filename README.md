@@ -1,8 +1,9 @@
 # Tracer
 
 Tracer is a FastAPI service for tracking cybersecurity incidents, importing
-evidence, recording human materiality determinations, and maintaining an
-append-only audit trail. A separate tester API runs HTTP checks against a
+evidence, recording human materiality determinations, computing SEC Form 8-K
+deadlines, recording filings and amendments, and maintaining an append-only
+audit trail. A separate tester API runs HTTP checks against a
 compatible system using the agreed API contract.
 
 ## Local development
@@ -31,6 +32,7 @@ see [database and deployment configuration](docs/vercel-preparation.md).
 |---|---|---|
 | System | `/system` | `/system/docs` |
 | Tester | `/tester` | `/tester/docs` |
+| Dashboard | `/dashboard?session_id=...` | Read-only HTML view of a session's incidents, due dates and flags |
 | Database health | `/health` | Returns 503 when storage is unavailable |
 
 Deployed services:
@@ -39,6 +41,7 @@ Deployed services:
 - Tester: https://tracer-team10.vercel.app/tester
 - System documentation: https://tracer-team10.vercel.app/system/docs
 - Tester documentation: https://tracer-team10.vercel.app/tester/docs
+- Dashboard: https://tracer-team10.vercel.app/dashboard
 
 `GET /system` and `GET /tester` return service name, version, status, and
 documentation URL. Use `/health` to check database readiness.
@@ -62,14 +65,21 @@ the run request.
 - Isolated test sessions with a controlled test clock.
 - Incident creation and retrieval, ticketing/SIEM evidence imports, human
   determinations, workflow transitions, and audit retrieval.
+- Form 8-K due dates four business days after the determination, skipping
+  weekends and observed U.S. federal holidays (REQ-10); Form 6-K with no clock
+  and a recorded home-country disclosure date for foreign private issuers (REQ-12).
+- `warning`, `overdue` and `at_risk` flags computed from the session clock on every
+  read (REQ-09, REQ-11), shown in the API and on the dashboard.
+- Filing records with form type, date and EDGAR accession number (REQ-13) and
+  8-K/A amendments with their own due date (REQ-14).
+- Stale-version rejection with `409 STALE_VERSION` (REQ-21).
 - Role checks, atomic writes, and append-only audit protection.
 - Persistent PostgreSQL storage for deployment and SQLite for local development.
 - Stored tester reports with pass, fail, error, and skip outcomes.
 
-The current Phase 3 scope leaves due dates null and flags empty. Filings,
-amendments, and drafting are deferred; unavailable operations return `501`.
-Optional grouping, evidence tagging, and stale-version rejection are not enabled.
-See [operation status](contracts/operation-status.json) for endpoint coverage.
+LLM drafting (REQ-15, REQ-16) is deferred to Phase 5 and returns `501`. Optional
+grouping, evidence tagging and voluntary Item 8.01 disclosure are not built. See
+[operation status](contracts/operation-status.json) for endpoint coverage.
 
 ## Validation
 
@@ -80,8 +90,13 @@ python -m coverage report
 ```
 
 CI checks regression tests, PostgreSQL integration and permissions, and repository
-history for secrets. The HTTP suite contains 13 cases. Coverage measures exercised
-behavior; it does not imply that every feature is implemented.
+history for secrets. The HTTP suite contains 20 cases covering AC-01 to AC-03,
+AC-06 to AC-15, AC-20, AC-22 and AC-23 (all 49 AC-06 state pairs). Clock-dependent
+cases are reported as `skip` when a target has no settings PATCH, and AC-10/AC-22
+are skipped when the target does not list REQ-09/REQ-21 as built. AC-11's
+730-date comparison against the `holidays` library runs in the unit tests.
+Coverage measures exercised behavior; it does not imply that every feature is
+implemented.
 
 ## Deployment configuration
 
