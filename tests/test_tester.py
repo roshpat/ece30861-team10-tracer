@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -8,7 +9,7 @@ from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator, FormatChecker
 
 from tracer.app import create_app
-from tracer.suite import COMPONENTS, PHASE3_ACS, Suite, cases
+from tracer.suite import COMPONENTS, SYSTEM_ACS, Suite, cases
 from tracer.validation import ROOT
 
 
@@ -33,7 +34,7 @@ def test_full_black_box_suite_and_report_lifecycle(client):
     validate_report(report)
     assert all(r['outcome'] == 'pass' for r in report['results']), report['results']
     assert report['coverage']['component']['covered'] == len(COMPONENTS)
-    assert report['coverage']['system']['covered'] == len(PHASE3_ACS)
+    assert report['coverage']['system']['covered'] == len(SYSTEM_ACS)
     assert client.get('/tester/test/report', params={'session_id':sid}).json() == report
     assert client.post('/tester/test/run', json={'session_id':sid}).status_code == 409
     assert client.get('/tester/test/report', params={'session_id':sid}).json() == report
@@ -52,6 +53,35 @@ def test_unknown_session_and_invalid_run_do_not_consume_session(client):
     assert client.get('/tester/test/report?session_id=unknown').status_code == 404
     assert client.post('/tester/test/run', json={}).status_code == 400
     assert client.get('/tester/test/report').status_code == 400
+
+
+class OffsetUtcWithoutSettings(httpx.AsyncBaseTransport):
+    """A conforming target that writes UTC as +00:00 and does not build the optional settings PATCH."""
+    def __init__(self, app):
+        self.inner = httpx.ASGITransport(app=app)
+
+    async def handle_async_request(self, request):
+        if request.method == 'PATCH' and '/test/sessions/' in request.url.path:
+            return httpx.Response(501, json={'message': 'Settings are not implemented', 'source': 'system'})
+        response = await self.inner.handle_async_request(request)
+        text = re.sub(r'(T\d{2}:\d{2}:\d{2}(?:\.\d+)?)Z"', r'\1+00:00"', (await response.aread()).decode())
+        return httpx.Response(response.status_code, headers={'content-type': response.headers['content-type']},
+                              content=text.encode())
+
+
+def test_suite_passes_target_with_offset_utc_and_no_settings_patch(tmp_path):
+    box = {}
+    factory = lambda target: httpx.AsyncClient(transport=OffsetUtcWithoutSettings(box['app']),
+                                               base_url=target.rstrip('/') + '/', timeout=10)
+    box['app'] = create_app(tmp_path / 'offset.sqlite3', client_factory=factory)
+    with TestClient(box['app']) as c:
+        sid = c.post('/tester/test/setup', json={'target_url':'http://testserver/system'}).json()['session_id']
+        report = c.post('/tester/test/run', json={'session_id':sid}).json()
+    validate_report(report)
+    clocked = {'T-AC10', 'T-AC11', 'T-AC12', 'T-AC13', 'T-AC15'}
+    assert all(r['outcome'] == ('skip' if r['test_id'] in clocked else 'pass') for r in report['results']), report['results']
+    assert all('clock control' in r['message'] for r in report['results'] if r['outcome'] == 'skip')
+    assert report['coverage']['system']['covered'] == len(SYSTEM_ACS) - len(clocked)
 
 
 def mock_app(tmp_path, handler, suite_factory=Suite):
@@ -97,6 +127,7 @@ class FastSuite(Suite):
     async def noop(self):
         pass
     ac06 = ac07 = ac08 = ac09 = ac20 = ac23 = controls = roles_and_headers = transitions_validation = optional = noop
+    ac10 = ac11 = ac12 = ac13 = ac14 = ac15 = ac22 = noop
 
 
 def happy_setup(r):
@@ -118,7 +149,7 @@ def test_failed_and_errored_cases_return_200_and_measured_code_coverage(tmp_path
         assert report['results'][1]['source'] == 'communication'
         assert report['results'][2]['source'] == 'system'
         assert report['coverage']['code']['covered'] == 2
-        assert report['coverage']['system']['covered'] == 9  # Coverage is independent of pass/fail.
+        assert report['coverage']['system']['covered'] == len(SYSTEM_ACS)  # Coverage is independent of pass/fail.
 
 
 class AbortSuite(FastSuite):

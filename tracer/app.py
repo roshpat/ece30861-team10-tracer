@@ -3,6 +3,7 @@ import os
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from .dashboard import build_dashboard
 from .store import Store
 from .system import build_system
 from .tester import build_tester
@@ -20,11 +21,13 @@ li{margin:.5rem 0}
 @media (prefers-color-scheme:dark){body{color:#e6e6e6;background:#151515}a{color:#7ab7ff}code{background:#2a2a2a}}
 </style></head><body>
 <h1>Tracer &mdash; Team 10</h1>
-<p>Phase 3 service for tracking cybersecurity incidents, evidence, human materiality
-determinations and an append-only audit trail (SEC Form 8-K Item 1.05).</p>
+<p>Phase 4 service for tracking cybersecurity incidents, evidence, human materiality
+determinations, Form 8-K/6-K deadlines, filings, amendments and an append-only audit trail
+(SEC Form 8-K Item 1.05).</p>
 <ul>
 <li><a href="system/docs">System API docs</a> &mdash; base URL <code>/system</code></li>
 <li><a href="tester/docs">Tester API docs</a> &mdash; base URL <code>/tester</code></li>
+<li><a href="dashboard">Incident dashboard</a> &mdash; deadlines and flags per test session</li>
 <li><a href="health">Health check</a></li>
 </ul>
 <p>System operations need the <code>X-Test-Run</code>, <code>X-User-Id</code> and
@@ -39,7 +42,7 @@ def create_app(db_path=None, client_factory=None, suite_factory=None):
             raise RuntimeError('DATABASE_URL is required on Vercel; local SQLite is not persistent')
         database = os.environ.get('TRACER_DB_PATH', 'data/tracer.sqlite3')
     store = Store(database)
-    app = FastAPI(title='Tracer Phase 3', version='1.1.0-phase3')
+    app = FastAPI(title='Tracer Phase 4', version='1.2.0-phase4')
     app.state.store = store
     system = build_system(store)
     options = {'client_factory': client_factory}
@@ -61,6 +64,7 @@ def create_app(db_path=None, client_factory=None, suite_factory=None):
 
     app.mount('/system', system)
     app.mount('/tester', tester)
+    app.mount('/dashboard', build_dashboard(store))
     app.state.system, app.state.tester = system, tester
 
     @app.get('/', include_in_schema=False)
@@ -73,7 +77,7 @@ def create_app(db_path=None, client_factory=None, suite_factory=None):
             store.check()
         except Exception:
             return JSONResponse({'status': 'unavailable', 'database': 'unavailable'}, status_code=503)
-        return {'status': 'ok', 'phase': 3}
+        return {'status': 'ok', 'phase': 4}
 
     return app
 

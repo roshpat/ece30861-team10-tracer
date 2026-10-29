@@ -1,4 +1,4 @@
-"""Black-box Phase 3 suite; only the target URL changes across teams."""
+"""Black-box Phase 4 suite; only the target URL changes across teams."""
 import copy
 import json
 import uuid
@@ -8,8 +8,36 @@ from pathlib import Path
 from .validation import ORIGINAL, ROOT, validate
 
 STATES = ORIGINAL['components']['schemas']['State']['enum']
-COMPONENTS = ['session_control', 'incident_storage', 'evidence_ingestion', 'workflow', 'audit']
-PHASE3_ACS = ['AC-01', 'AC-02', 'AC-03', 'AC-06', 'AC-07', 'AC-08', 'AC-09', 'AC-20', 'AC-23']
+
+
+def instant(value):
+    # The contract only requires RFC 3339 date-time, so 'Z' and '+00:00' name the same instant.
+    return datetime.fromisoformat(value.replace('Z', '+00:00'))
+COMPONENTS = ['session_control', 'incident_storage', 'evidence_ingestion', 'workflow', 'deadlines',
+              'filings', 'audit']
+SYSTEM_ACS = ['AC-01', 'AC-02', 'AC-03', 'AC-06', 'AC-07', 'AC-08', 'AC-09', 'AC-10', 'AC-11', 'AC-12',
+              'AC-13', 'AC-14', 'AC-15', 'AC-20', 'AC-22', 'AC-23']
+DEFAULT_NOW = '2026-10-05T15:00:00Z'
+ACCESSION = '0001234567-26-000123'
+# Section 3.2.1 edges and the only operation allowed to perform each; every other pair is a 409.
+EDGES = {('UnderAssessment', 'DeterminedMaterial'): 'determination',
+         ('UnderAssessment', 'DeterminedNotMaterial'): 'determination',
+         ('DeterminedMaterial', 'DisclosureRecorded'): 'filings',
+         ('DisclosureDelayed', 'DisclosureRecorded'): 'filings',
+         ('AmendmentPending', 'DisclosureRecorded'): 'filings',
+         ('DeterminedMaterial', 'DisclosureDelayed'): 'transitions',
+         ('DisclosureDelayed', 'DeterminedMaterial'): 'transitions',
+         ('DeterminedNotMaterial', 'Closed'): 'transitions',
+         ('DisclosureRecorded', 'AmendmentPending'): 'transitions',
+         ('DisclosureRecorded', 'Closed'): 'transitions'}
+# AC-11 fixed examples: determination date -> 8-K due date.
+DUE_DATES = [('2026-10-05', '2026-10-09'), ('2026-10-03', '2026-10-08'), ('2026-10-08', '2026-10-15'),
+             ('2026-11-09', '2026-11-16'), ('2026-11-24', '2026-12-01'), ('2026-12-23', '2026-12-30'),
+             ('2027-06-17', '2027-06-24')]
+
+
+class SkipTest(Exception):
+    """The target reports that an optional requirement under test is not built."""
 
 
 class TargetError(Exception):
@@ -32,34 +60,40 @@ class Suite:
         if payload is not None:
             kwargs['json'] = payload
         response = await self.client.request(method, path.lstrip('/'), **kwargs)
+        allowed = status if isinstance(status, tuple) else (status,)
+        if response.status_code == 501 and 501 not in allowed:
+            # A deliberate NOT_IMPLEMENTED answer is a missing capability, not a target crash.
+            raise AssertionError(f'{method} {path}: operation not implemented by target (501)')
         if '/evidence/' in path:
             self.components.add('evidence_ingestion')
         elif path.endswith(('/determination', '/transitions')):
             self.components.add('workflow')
+        elif path.endswith('/filings'):
+            self.components.add('filings')
         elif path.endswith('/audit'):
             self.components.add('audit')
-        if response.status_code >= 500 and response.status_code != status:
+        if response.status_code >= 500 and response.status_code not in allowed:
             raise TargetError(f'{method} {path}: target returned unexpected {response.status_code}')
-        assert response.status_code == status, f'{method} {path}: expected {status}, got {response.status_code}: {response.text[:250]}'
+        assert response.status_code in allowed, f'{method} {path}: expected {status}, got {response.status_code}: {response.text[:250]}'
         try:
             body = response.json()
         except ValueError:
             raise TargetError(f'{method} {path}: target did not return JSON')
         if code:
             assert body.get('error') == code, f'Expected {code}, received {body}'
-        if status < 400 and path.startswith('/incidents'):
+        if response.status_code < 400 and path.startswith('/incidents'):
             self.components.add('incident_storage')
         return body
 
-    async def create(self):
+    async def create(self, run=None):
         return await self.call('POST', '/incidents', {'title': 'Synthetic classroom incident',
-                              'discovery_date': '2026-10-01'}, status=201, role='Responder')
+                              'discovery_date': '2026-10-01'}, status=201, role='Responder', run=run)
 
-    async def imported(self, incident):
+    async def imported(self, incident, run=None):
         payload = json.loads((ROOT / 'fixtures/ticketing.json').read_text())
         payload['items'] = payload['items'][:1]
         result = await self.call('POST', f"/incidents/{incident['incident_id']}/evidence/import",
-                                 payload, status=201, role='Responder')
+                                 payload, status=201, role='Responder', run=run)
         self.components.add('evidence_ingestion')
         return result['evidence'][0]
 
@@ -68,17 +102,43 @@ class Suite:
                 'rationale': 'Decision recorded by the human approver for testing.',
                 'evidence_refs': [evidence['evidence_id']], 'version': version}
 
-    async def prepared(self, state='UnderAssessment'):
-        i = await self.create()
-        e = await self.imported(i)
-        if state != 'UnderAssessment':
-            decision = 'NotMaterial' if state in {'DeterminedNotMaterial', 'Closed'} else 'Material'
-            i = await self.call('POST', f"/incidents/{i['incident_id']}/determination",
-                                self.determination(e, decision=decision))
-            if state in {'DisclosureDelayed', 'Closed'}:
-                i = await self.call('POST', f"/incidents/{i['incident_id']}/transitions",
-                                    {'to': state, 'version': i['version']})
+    def filing(self, incident, **changes):
+        return {'form_type': incident['required_form'], 'filing_date': '2026-10-05',
+                'accession_number': ACCESSION, 'version': incident['version'], **changes}
+
+    def amendment(self, incident, when='2026-10-05'):
+        return {'to': 'AmendmentPending', 'info_available_date': when, 'elements': ['impact'],
+                'version': incident['version']}
+
+    async def prepared(self, state='UnderAssessment', run=None):
+        i = await self.create(run)
+        e = await self.imported(i, run)
+        if state == 'UnderAssessment':
+            return i, e
+        base = f"/incidents/{i['incident_id']}"
+        decision = 'NotMaterial' if state in {'DeterminedNotMaterial', 'Closed'} else 'Material'
+        i = await self.call('POST', base + '/determination', self.determination(e, decision=decision), run=run)
+        if state in {'DisclosureDelayed', 'Closed'}:
+            i = await self.call('POST', base + '/transitions', {'to': state, 'version': i['version']}, run=run)
+        if state in {'DisclosureRecorded', 'AmendmentPending'}:
+            i = await self.call('POST', base + '/filings', self.filing(i, unavailable_elements=['impact']),
+                                status=201, run=run)
+        if state == 'AmendmentPending':
+            i = await self.call('POST', base + '/transitions', self.amendment(i), run=run)
         return i, e
+
+    async def clock(self, when=DEFAULT_NOW, run=None, **extra):
+        """Move a session's test clock through the pod's settings extension."""
+        response = await self.client.patch(f'test/sessions/{run or self.sid}/settings',
+                                           json={'test_now': when, **extra})
+        if response.status_code in {404, 405, 501}:
+            raise SkipTest(f'Target has no test clock control (settings PATCH returned {response.status_code})')
+        if response.status_code != 200:
+            raise TargetError(f'Settings PATCH returned unexpected {response.status_code}')
+
+    async def optional_built(self, req):
+        if req not in (await self.snapshot())['run'].get('implemented_optional', []):
+            raise SkipTest(f'Target does not list {req} in implemented_optional')
 
     async def snapshot(self):
         return await self.call('GET', f'/test/report/{self.sid}')
@@ -105,7 +165,7 @@ class Suite:
         e = await self.imported(i)
         end = datetime.now(timezone.utc)
         validate('EvidenceItem', e)
-        actual = datetime.fromisoformat(e['imported_at'].replace('Z', '+00:00'))
+        actual = instant(e['imported_at'])
         assert start.timestamp() - 5 <= actual.timestamp() <= end.timestamp() + 5
         assert e['source'] == 'ticketing' and e['imported_by'] == 'tester-user'
         got = await self.call('GET', f"/incidents/{i['incident_id']}")
@@ -123,36 +183,40 @@ class Suite:
                 assert e['source'] == source and e['incident_id'] == i['incident_id']
                 assert e['source_ref'] == raw['ticket_id' if source == 'ticketing' else 'alert_id']
                 assert e['summary'] == raw['summary' if source == 'ticketing' else 'rule_name']
-                assert e['observed_at'] == raw['created_at' if source == 'ticketing' else 'detected_at']
+                assert instant(e['observed_at']) == instant(raw['created_at' if source == 'ticketing' else 'detected_at'])
             all_items += response['evidence']
         assert len({e['evidence_id'] for e in all_items}) == 40
         self.components.add('evidence_ingestion')
 
     async def ac06(self):
         attempts = 0
-        allowed = {('DeterminedMaterial', 'DisclosureDelayed'), ('DisclosureDelayed', 'DeterminedMaterial'),
-                   ('DeterminedNotMaterial', 'Closed')}
-        for state in ['UnderAssessment', 'DeterminedMaterial', 'DeterminedNotMaterial', 'DisclosureDelayed', 'Closed']:
+        for state in STATES:
+            # Rejections change nothing, so one probe incident per state serves every disallowed pair.
+            probe, _ = await self.prepared(state)
             for to in STATES:
-                if state in {'DeterminedMaterial', 'DisclosureDelayed'} and to == 'DisclosureRecorded':
-                    continue  # Filing-only edges are deferred, not failures of /transitions.
-                i, e = await self.prepared(state)
-                base = f"/incidents/{i['incident_id']}"
-                if state == 'UnderAssessment' and to in {'DeterminedMaterial', 'DeterminedNotMaterial'}:
-                    result = await self.call('POST', base + '/determination',
-                        self.determination(e, decision='Material' if to == 'DeterminedMaterial' else 'NotMaterial'))
-                elif (state, to) in allowed:
-                    result = await self.call('POST', base + '/transitions', {'to': to, 'version': i['version']})
-                else:
-                    await self.unchanged('POST', base + '/transitions', {'to': to, 'version': i['version']},
+                operation = EDGES.get((state, to))
+                if operation is None:
+                    body = self.amendment(probe) if to == 'AmendmentPending' else {'to': to, 'version': probe['version']}
+                    await self.unchanged('POST', f"/incidents/{probe['incident_id']}/transitions", body,
                                          status=409, code='INVALID_TRANSITION')
-                    result = await self.call('GET', base)
-                    assert result['state'] == state
+                    result = await self.call('GET', f"/incidents/{probe['incident_id']}")
+                    assert result['state'] == state and result['version'] == probe['version']
                     attempts += 1
                     continue
-                assert result['state'] == to and result['version'] == i['version'] + 1
+                i, e = await self.prepared(state)
+                base = f"/incidents/{i['incident_id']}"
+                if operation == 'determination':
+                    decision = 'Material' if to == 'DeterminedMaterial' else 'NotMaterial'
+                    result = await self.call('POST', base + '/determination',
+                                             self.determination(e, version=i['version'], decision=decision))
+                elif operation == 'filings':
+                    result = await self.call('POST', base + '/filings', self.filing(i), status=201)
+                else:
+                    body = self.amendment(i) if to == 'AmendmentPending' else {'to': to, 'version': i['version']}
+                    result = await self.call('POST', base + '/transitions', body)
+                assert result['state'] == to and result['version'] == i['version'] + 1, f'{state} -> {to}'
                 attempts += 1
-        assert attempts == 33
+        assert attempts == 49
         self.components.add('workflow')
 
     async def ac07(self):
@@ -163,16 +227,18 @@ class Suite:
             bad = dict(valid)
             del bad[field]
             error = await self.unchanged('POST', p, bad)
-            assert error.get('field') == field
+            assert error.get('field') == field, f'missing {field}: {error}'
         for refs in [[], ['missing-evidence']]:
             error = await self.unchanged('POST', p, {**valid, 'evidence_refs': refs})
-            assert error.get('field') == 'evidence_refs'
+            assert error.get('field') == 'evidence_refs', f'evidence_refs {refs}: {error}'
         other, other_e = await self.prepared()
         error = await self.unchanged('POST', p, {**valid, 'evidence_refs': [other_e['evidence_id']]})
-        assert error.get('field') == 'evidence_refs'
+        assert error.get('field') == 'evidence_refs', f'other incident evidence: {error}'
         result = await self.call('POST', p, valid)
-        assert result['state'] == 'DeterminedMaterial' and result['determination']['recorded_by'] == 'tester-user'
-        assert result['required_form'] == '8-K Item 1.05' and result['due_date'] is None and result['flags'] == []
+        # REQ-07 only; due dates and flags are checked by AC-11/AC-12.
+        assert result['state'] == 'DeterminedMaterial', f"state {result['state']}"
+        assert result['determination']['recorded_by'] == 'tester-user', f"recorded_by {result['determination']}"
+        assert result['required_form'] == '8-K Item 1.05', f"required_form {result['required_form']}"
         await self.unchanged('POST', p, {**valid, 'version': result['version']}, status=409, code='INVALID_TRANSITION')
         self.components.add('workflow')
 
@@ -234,21 +300,154 @@ class Suite:
         for entry in entries:
             validate('AuditEntry', entry)
             assert entry['user_id'] == 'tester-user' and entry['target_id'] == i['incident_id']
-        assert [entry['timestamp'] for entry in entries] == sorted(entry['timestamp'] for entry in entries)
+        times = [instant(entry['timestamp']) for entry in entries]
+        assert times == sorted(times)
         assert entries[-2]['before']['version'] == 1 and entries[-2]['after']['version'] == 2
         assert entries[-1]['before'] == {'state': 'DeterminedMaterial', 'version': 2}
         assert entries[-1]['after'] == {'state': 'DisclosureDelayed', 'version': 3}
-        for role in ['Responder', 'DisclosureApprover', 'Board']:
+        # Pod agreement: replace/delete is an approver-only operation, so other roles get 403 first.
+        for role, status, code in [('Responder', 403, 'FORBIDDEN_ROLE'), ('Board', 403, 'FORBIDDEN_ROLE'),
+                                   ('DisclosureApprover', 405, 'METHOD_NOT_ALLOWED')]:
             for method, path in [('PUT', base), ('DELETE', base), ('DELETE', base + '/evidence/' + e['evidence_id']),
                                  ('PUT', base + '/audit'), ('PATCH', base + '/audit'), ('DELETE', base + '/audit')]:
-                await self.unchanged(method, path, {}, status=405, code='METHOD_NOT_ALLOWED', role=role)
+                await self.unchanged(method, path, {}, status=status, code=code, role=role)
         self.components.add('audit')
+
+    async def ac10(self):
+        await self.optional_built('REQ-09')
+        try:
+            i, e = await self.prepared()
+            base = f"/incidents/{i['incident_id']}"
+            await self.clock('2026-10-07T23:59:00Z')
+            assert 'at_risk' not in (await self.call('GET', base))['flags'], 'at_risk before 7 days'
+            await self.clock('2026-10-08T00:01:00Z')
+            assert 'at_risk' in (await self.call('GET', base))['flags'], 'no at_risk after 7 days'
+            result = await self.call('POST', base + '/determination', self.determination(e))
+            assert 'at_risk' not in result['flags'], 'at_risk kept after determination'
+            await self.clock('2026-10-03T23:59:00Z', at_risk_threshold_days=3)
+            j = await self.create()
+            assert 'at_risk' not in j['flags'], 'at_risk before 3-day threshold'
+            await self.clock('2026-10-04T00:01:00Z')
+            assert 'at_risk' in (await self.call('GET', f"/incidents/{j['incident_id']}"))['flags']
+            self.components.add('deadlines')
+        finally:
+            await self.clock(at_risk_threshold_days=7)
+
+    async def ac11(self):
+        try:
+            await self.clock('2027-07-01T15:00:00Z')
+            for start, due in DUE_DATES:
+                i = await self.create()
+                e = await self.imported(i)
+                result = await self.call('POST', f"/incidents/{i['incident_id']}/determination",
+                                         {**self.determination(e), 'determination_date': start})
+                assert result['due_date'] == due, f"{start}: expected {due}, got {result['due_date']}"
+            self.components.add('deadlines')
+        finally:
+            await self.clock()
+
+    async def ac12(self):
+        try:
+            i, e = await self.prepared('DeterminedMaterial')
+            base = f"/incidents/{i['incident_id']}"
+            assert i['due_date'] == '2026-10-09' and i['flags'] == []
+            for day, expected in [('07', []), ('08', ['warning']), ('09', ['warning']), ('10', ['overdue'])]:
+                await self.clock(f'2026-10-{day}T15:00:00Z')
+                flags = (await self.call('GET', base))['flags']
+                assert flags == expected, f'2026-10-{day}: expected {expected}, got {flags}'
+            result = await self.call('POST', base + '/filings', self.filing(i, filing_date='2026-10-09'), status=201)
+            assert result['state'] == 'DisclosureRecorded' and result['flags'] == []
+            self.components.add('deadlines')
+        finally:
+            await self.clock()
+
+    async def ac13(self):
+        # Registrant type is fixed per session, so FPI behavior needs a second session.
+        fpi = self.sid + '-fpi'
+        await self.call('POST', '/test/setup', {'session_id': fpi, 'setup': {
+            'test_now': DEFAULT_NOW, 'registrant_type': 'FPI'}}, status=201)
+        i, e = await self.prepared('DeterminedMaterial', run=fpi)
+        base = f"/incidents/{i['incident_id']}"
+        assert i['required_form'] == '6-K' and i['due_date'] is None and i['flags'] == []
+        await self.clock('2026-11-04T15:00:00Z', run=fpi)
+        before = await self.call('GET', base, run=fpi)
+        assert before['flags'] == [], 'FPI incident flagged 30 days later'
+        error = await self.call('POST', base + '/filings', self.filing(i), status=400, code='VALIDATION_ERROR', run=fpi)
+        assert error.get('field') == 'home_disclosure_date'
+        assert await self.call('GET', base, run=fpi) == before
+        result = await self.call('POST', base + '/filings', self.filing(i, home_disclosure_date='2026-10-06'),
+                                 status=201, run=fpi)
+        assert result['filings'][-1]['home_disclosure_date'] == '2026-10-06'
+        assert result['due_date'] is None and result['flags'] == []
+        self.components.add('deadlines')
+
+    async def ac14(self):
+        u, _ = await self.prepared()
+        await self.unchanged('POST', f"/incidents/{u['incident_id']}/filings",
+                             self.filing({'required_form': '8-K Item 1.05', 'version': u['version']}),
+                             status=409, code='INVALID_TRANSITION')
+        i, e = await self.prepared('DeterminedMaterial')
+        p = f"/incidents/{i['incident_id']}/filings"
+        valid = self.filing(i)
+        for field in ['form_type', 'filing_date', 'accession_number', 'version']:
+            bad = dict(valid)
+            del bad[field]
+            error = await self.unchanged('POST', p, bad)
+            assert error.get('field') == field, f'missing {field}: {error}'
+        for change, field in [({'form_type': '6-K'}, 'form_type'), ({'accession_number': '12345'}, 'accession_number'),
+                              ({'filing_date': '2026-10-06'}, 'filing_date')]:
+            error = await self.unchanged('POST', p, {**valid, **change})
+            assert error.get('field') == field, f'{change}: {error}'
+        await self.unchanged('POST', p, valid, status=403, code='FORBIDDEN_ROLE', role='Responder')
+        result = await self.call('POST', p, valid, status=201)
+        validate('Incident', result)
+        record = result['filings'][-1]
+        validate('Filing', record)
+        assert result['state'] == 'DisclosureRecorded' and result['version'] == i['version'] + 1
+        assert (record['form_type'], record['filing_date'], record['accession_number']) == (
+            '8-K Item 1.05', '2026-10-05', ACCESSION)
+        entries = (await self.call('GET', f"/incidents/{i['incident_id']}/audit"))['entries']
+        assert entries[-1]['action'] == 'record_filing'
+
+    async def ac15(self):
+        try:
+            i, e = await self.prepared('DisclosureRecorded')
+            base = f"/incidents/{i['incident_id']}"
+            await self.clock('2026-11-09T15:00:00Z')
+            valid = self.amendment(i, '2026-11-09')
+            for change, field in [({'elements': ['nature']}, 'elements'),
+                                  ({'info_available_date': '2026-11-10'}, 'info_available_date')]:
+                error = await self.unchanged('POST', base + '/transitions', {**valid, **change})
+                assert error.get('field') == field, f'{change}: {error}'
+            result = await self.call('POST', base + '/transitions', valid)
+            assert result['state'] == 'AmendmentPending' and result['required_form'] == '8-K/A'
+            assert result['due_date'] == '2026-11-16', f"8-K/A due {result['due_date']}"
+            result = await self.call('POST', base + '/filings',
+                                     self.filing(result, form_type='8-K/A', filing_date='2026-11-09'), status=201)
+            assert result['state'] == 'DisclosureRecorded' and result['flags'] == []
+            self.components.add('deadlines')
+        finally:
+            await self.clock()
+
+    async def ac22(self):
+        await self.optional_built('REQ-21')
+        i, e = await self.prepared('DeterminedMaterial')
+        base = f"/incidents/{i['incident_id']}/transitions"
+        a = await self.call('POST', base, {'to': 'DisclosureDelayed', 'version': i['version']})
+        error = await self.unchanged('POST', base, {'to': 'DeterminedMaterial', 'version': i['version']},
+                                     status=409, code='STALE_VERSION')
+        assert 'reload' in error.get('message', '').lower()
+        reloaded = await self.call('GET', f"/incidents/{i['incident_id']}")
+        assert reloaded == a
+        result = await self.call('POST', base, {'to': 'DeterminedMaterial', 'version': reloaded['version']})
+        assert result['version'] == a['version'] + 1
 
     async def controls(self):
         duplicate = await self.call('POST', '/test/setup', {'session_id': self.sid, 'setup': {}}, status=409)
         assert duplicate.get('source') == 'system' and duplicate.get('message')
         snap = await self.snapshot()
-        await self.call('PATCH', f'/test/sessions/{self.sid}/settings', {'registrant_type': 'FPI'}, status=400)
+        # The settings PATCH is a pod extension the Phase 3 tester plan does not require; 501 is acceptable.
+        await self.call('PATCH', f'/test/sessions/{self.sid}/settings', {'registrant_type': 'FPI'}, status=(400, 501))
         assert await self.snapshot() == snap
         coverage = await self.call('GET', '/test/report?session_id=' + self.sid)
         assert coverage['session_id'] == self.sid
@@ -265,6 +464,9 @@ class Suite:
             del h[missing]
             result = await self.call('GET', f"/incidents/{i['incident_id']}", status=400, code='VALIDATION_ERROR', headers=h)
             assert result['field'] == missing
+        unknown = await self.unchanged('POST', '/incidents', {'title': 'test', 'discovery_date': '2026-10-01'},
+                                       role='Auditor')
+        assert unknown['field'] == 'X-User-Role'
         await self.call('GET', f"/incidents/{i['incident_id']}", run='unknown-' + uuid.uuid4().hex,
                          status=404, code='NOT_FOUND')
 
@@ -294,6 +496,9 @@ def cases():
         ('T-AC01', 'ac01', ['AC-01']), ('T-AC02', 'ac02', ['AC-02']), ('T-AC03', 'ac03', ['AC-03']),
         ('T-AC06', 'ac06', ['AC-06']), ('T-AC07', 'ac07', ['AC-07']), ('T-AC08', 'ac08', ['AC-08']),
         ('T-AC09-API', 'ac09', ['AC-09']), ('T-AC20', 'ac20', ['AC-20']), ('T-AC23-API', 'ac23', ['AC-23']),
+        ('T-AC10', 'ac10', ['AC-10']), ('T-AC11', 'ac11', ['AC-11']), ('T-AC12', 'ac12', ['AC-12']),
+        ('T-AC13', 'ac13', ['AC-13']), ('T-AC14', 'ac14', ['AC-14']), ('T-AC15', 'ac15', ['AC-15']),
+        ('T-AC22', 'ac22', ['AC-22']),
         ('T-CONTROL', 'controls', []), ('T-ROLES-HEADERS', 'roles_and_headers', []),
         ('T-TRANSITION-VALIDATION', 'transitions_validation', []), ('T-OPTIONAL', 'optional', []),
     ]

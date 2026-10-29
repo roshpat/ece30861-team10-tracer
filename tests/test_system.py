@@ -28,7 +28,7 @@ def test_service_base_metadata_without_redirect_or_session(client, app, service)
     assert response.headers['content-type'].startswith('application/json')
     assert response.json() == {
         'service': getattr(app.state, service).title,
-        'version': '1.1.0-phase3', 'status': 'ok',
+        'version': '1.2.0-phase4', 'status': 'ok',
         'documentation_url': f'http://testserver/{service}/docs',
     }
     assert client.get(response.json()['documentation_url']).status_code == 200
@@ -75,9 +75,9 @@ def test_cross_session_incident_and_evidence_isolation(client):
     assert snap(client, 'b') == before
 
 
-@pytest.mark.parametrize('registrant,decision,form', [('Domestic','Material','8-K Item 1.05'),
-    ('FPI','Material','6-K'), ('Domestic','NotMaterial',None), ('FPI','NotMaterial',None)])
-def test_human_determination_forms_and_version(client, registrant, decision, form):
+@pytest.mark.parametrize('registrant,decision,form,due', [('Domestic','Material','8-K Item 1.05','2026-10-09'),
+    ('FPI','Material','6-K',None), ('Domestic','NotMaterial',None,None), ('FPI','NotMaterial',None,None)])
+def test_human_determination_forms_and_version(client, registrant, decision, form, due):
     setup(client, registrant=registrant)
     i, e, data = prepared(client)
     assert client.get('/system/incidents/' + i['incident_id'], headers=headers()).json()['version'] == 1
@@ -86,7 +86,7 @@ def test_human_determination_forms_and_version(client, registrant, decision, for
     assert response.status_code == 200
     result = response.json()
     validate('Incident', result)
-    assert result['required_form'] == form and result['due_date'] is None and result['flags'] == []
+    assert result['required_form'] == form and result['due_date'] == due and result['flags'] == []
     assert result['version'] == 2 and result['determination']['recorded_by'] == 'human-approver'
 
 
@@ -104,6 +104,20 @@ def test_validation_precedence(client):
     i = create(client)
     response = client.post('/system/incidents/' + i['incident_id'] + '/determination', content='{', headers=headers())
     assert response.status_code == 400 and response.json()['field'] == 'body'
+
+
+def test_unknown_role_is_validation_error_before_session_lookup(client):
+    setup(client)
+    i = create(client)
+    before = snap(client)
+    for sid in ('test-session', 'unknown-session'):
+        response = client.post('/system/incidents', headers=headers(sid, 'Auditor'),
+                               json={'title': 'Synthetic incident', 'discovery_date': '2026-10-01'})
+        assert response.status_code == 400
+        assert response.json()['error'] == 'VALIDATION_ERROR' and response.json()['field'] == 'X-User-Role'
+    response = client.get('/system/incidents/' + i['incident_id'], headers=headers(role='auditor'))
+    assert response.status_code == 400
+    assert snap(client) == before
 
 
 def test_database_audit_is_append_only_and_persistent(client, app):
@@ -143,14 +157,20 @@ def test_source_mismatch_and_empty_batch_no_partial_writes(client):
         assert snap(client) == before
 
 
-def test_stale_version_not_advertised_and_not_enforced_in_phase3(client):
+def test_stale_version_rejected_then_reload_succeeds(client):
     setup(client)
     i, e, data = prepared(client)
     base = '/system/incidents/' + i['incident_id']
     assert client.post(base + '/determination', headers=headers(), json=data).status_code == 200
-    response = client.post(base + '/transitions', headers=headers(), json={'to':'DisclosureDelayed','version':1})
-    assert response.status_code == 200 and response.json()['version'] == 3
-    assert 'REQ-21' not in snap(client)['run']['implemented_optional']
+    assert client.post(base + '/transitions', headers=headers(), json={'to':'DisclosureDelayed','version':2}).status_code == 200
+    before = snap(client)
+    response = client.post(base + '/transitions', headers=headers(), json={'to':'DeterminedMaterial','version':2})
+    assert response.status_code == 409 and response.json()['error'] == 'STALE_VERSION'
+    assert 'reload' in response.json()['message']
+    assert snap(client) == before
+    response = client.post(base + '/transitions', headers=headers(), json={'to':'DeterminedMaterial','version':3})
+    assert response.status_code == 200 and response.json()['version'] == 4
+    assert snap(client)['run']['implemented_optional'] == ['REQ-09', 'REQ-21']
 
 
 def test_concurrent_determination_has_one_winner(client):
@@ -170,3 +190,17 @@ def test_openapi_has_valid_json_schemas(client, path):
     assert spec['openapi'] in {'3.1.0','3.1.1'}
     for schema in spec['components']['schemas'].values():
         Draft202012Validator.check_schema(schema)
+
+
+@pytest.mark.parametrize('role,status', [('Responder', 403), ('Board', 403), ('DisclosureApprover', 405)])
+def test_replace_and_delete_refusals_follow_role_rule(client, role, status):
+    setup(client)
+    i, e, data = prepared(client)
+    base = '/system/incidents/' + i['incident_id']
+    before = snap(client)
+    for method, path in [('PUT', base), ('DELETE', base), ('DELETE', base + '/evidence/' + e['evidence_id']),
+                         ('PUT', base + '/audit'), ('PATCH', base + '/audit'), ('DELETE', base + '/audit')]:
+        response = client.request(method, path, headers=headers(role=role), json={})
+        assert response.status_code == status, (method, path, response.text)
+        assert response.json()['error'] == ('FORBIDDEN_ROLE' if status == 403 else 'METHOD_NOT_ALLOWED')
+    assert snap(client) == before
