@@ -68,8 +68,8 @@ python -m pytest tests/test_postgres.py -q
 - Python 3.12; dependencies come from `requirements.txt`.
 - Set `DATABASE_URL` to the restricted app connection. Never set
   `ADMIN_DATABASE_URL` in the runtime or build environment.
-- Enable Fluid Compute and confirm the project accepts the configured 180-second
-  function duration. Suite timeout is 120 seconds; registered run limit is 130.
+- Enable Fluid Compute and confirm the project accepts the configured 300-second
+  function duration. Suite timeout defaults to 240 seconds. Update any existing TRACER_SUITE_TIMEOUT_SECONDS override and redeploy; keep the suite budget below the platform duration limit.
 - Set `TRACER_APPROVED_TARGETS` to the authorized system URLs before
   exposing the tester. Project calls use 10-second timeouts without retries.
 - Make testing endpoints reachable without an interactive Vercel login.
@@ -85,3 +85,4 @@ operational improvement to address before relying on unattended runs.
 
 References: https://vercel.com/docs/frameworks/backend/fastapi and
 https://vercel.com/docs/functions/configuring-functions/duration
+

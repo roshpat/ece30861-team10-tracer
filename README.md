@@ -108,8 +108,9 @@ implemented.
 | `TRACER_DB_PATH` | Local SQLite path; defaults to `data/tracer.sqlite3` |
 | `TRACER_APPROVED_TARGETS` | Comma-separated allowed system base URLs for the tester |
 | `TRACER_PROJECT_TIMEOUT_SECONDS` | Per-target request timeout; defaults to 10 |
-| `TRACER_SUITE_TIMEOUT_SECONDS` | Suite timeout; defaults to 120. Raise it (e.g. 600) when a local tester targets a remote system, since every request then crosses the internet |
+| `TRACER_SUITE_TIMEOUT_SECONDS` | Suite timeout; defaults to 240. Vercel maxDuration is 300 seconds. Update any existing Vercel environment override to 240 and redeploy; the platform must support the configured function duration |
 
 The application is deployed on Vercel. Setup credentials belong only in the
 owner-operated database setup environment. See the
 [deployment guide](docs/vercel-preparation.md) for configuration details.
+

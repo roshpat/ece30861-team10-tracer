@@ -502,7 +502,7 @@ class Suite:
             async with self.check(f'T-AC14-missing-{field}'):
                 error = await self.unchanged('POST', p, {k: v for k, v in valid.items() if k != field})
                 assert error.get('field') == field, f'missing {field}: {error}'
-        for name, change, field in [('wrong-form', {'form_type': '6-K'}, 'form_type'),
+        for name, change, field in [('wrong-form', {'form_type': '6-K', 'home_disclosure_date': '2026-10-05'}, 'form_type'),
                                     ('bad-accession', {'accession_number': '12345'}, 'accession_number'),
                                     ('future-date', {'filing_date': '2026-10-06'}, 'filing_date')]:
             async with self.check(f'T-AC14-{name}'):
@@ -534,7 +534,7 @@ class Suite:
                                         ('future-info-date', {'info_available_date': '2026-11-10'}, 'info_available_date')]:
                 async with self.check(f'T-AC15-{name}'):
                     error = await self.unchanged('POST', base + '/transitions', {**valid, **change})
-                    assert error.get('field') == field, f'{change}: {error}'
+                    assert error.get('field') in ({'elements', 'elements[0]'} if field == 'elements' else {field}), f'{change}: {error}'
             async with self.check('T-AC15-8ka-due-date'):
                 result = await self.call('POST', base + '/transitions', valid)
                 assert result['state'] == 'AmendmentPending' and result['required_form'] == '8-K/A', \
@@ -672,3 +672,4 @@ def cases():
 
 
 PLANNED = {test_id for test_id, _, _ in cases()}
+

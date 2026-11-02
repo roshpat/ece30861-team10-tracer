@@ -2,8 +2,9 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "server.py": {
-      "maxDuration": 180,
+      "maxDuration": 300,
       "excludeFiles": "{.venv/**,.test-venv/**,tests/**,verification/**,data/**,test-results/**}"
     }
   }
 }
+

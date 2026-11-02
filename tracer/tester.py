@@ -83,7 +83,7 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
     app = FastAPI(title='Tracer Phase 4 Tester')
     app.state.tasks = {}
     timeout = float(os.environ.get('TRACER_PROJECT_TIMEOUT_SECONDS', '10'))
-    suite_limit = float(os.environ.get('TRACER_SUITE_TIMEOUT_SECONDS', '120'))
+    suite_limit = float(os.environ.get('TRACER_SUITE_TIMEOUT_SECONDS', '240'))
 
     def client(target):
         if client_factory:
@@ -225,3 +225,4 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
     spec_path = __import__('pathlib').Path(__file__).resolve().parents[1] / 'contracts/tester-openapi.json'
     app.openapi = lambda: json.loads(spec_path.read_text())
     return app
+
