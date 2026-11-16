@@ -8,8 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator, FormatChecker
 
+from conftest import in_app
 from tracer.app import create_app
-from tracer.suite import COMPONENTS, SYSTEM_ACS, Suite, cases
+from tracer.suite import COMPONENTS, DESIGN_REQUIREMENTS, SYSTEM_ACS, Suite, cases
 from tracer.validation import ROOT
 
 
@@ -32,8 +33,13 @@ def test_full_black_box_suite_and_report_lifecycle(client):
     assert response.status_code == 200, response.text
     report = response.json()
     validate_report(report)
-    assert all(r['outcome'] == 'pass' for r in report['results']), report['results']
+    # Our system builds every nice-to-have, so the "answers 501 when not built" checks skip.
+    assert all(r['outcome'] == ('skip' if r['test_id'].startswith('T-OPTIONAL-') else 'pass')
+               for r in report['results']), [r for r in report['results'] if r['outcome'] != 'pass']
     assert report['coverage']['component']['covered'] == len(COMPONENTS)
+    # Same host for tester and target: an own-system run, so model coverage is reported in full.
+    assert report['coverage']['model']['covered'] == report['coverage']['model']['total'] == len(DESIGN_REQUIREMENTS)
+    assert 'docs/model-coverage.md' in report['coverage']['model']['basis']
     assert report['coverage']['system']['covered'] == len(SYSTEM_ACS)
     assert client.get('/tester/test/report', params={'session_id':sid}).json() == report
     assert client.post('/tester/test/run', json={'session_id':sid}).status_code == 409
@@ -73,15 +79,20 @@ def test_suite_passes_target_with_offset_utc_and_no_settings_patch(tmp_path):
     box = {}
     factory = lambda target: httpx.AsyncClient(transport=OffsetUtcWithoutSettings(box['app']),
                                                base_url=target.rstrip('/') + '/', timeout=10)
-    box['app'] = create_app(tmp_path / 'offset.sqlite3', client_factory=factory)
+    box['app'] = create_app(tmp_path / 'offset.sqlite3', client_factory=factory, llm_client_factory=in_app(box))
     with TestClient(box['app']) as c:
         sid = c.post('/tester/test/setup', json={'target_url':'http://testserver/system'}).json()['session_id']
         report = c.post('/tester/test/run', json={'session_id':sid}).json()
     validate_report(report)
-    clocked = ('T-AC10-', 'T-AC11-', 'T-AC12-', 'T-AC13-', 'T-AC15-')  # Whole cases skip without clock control.
-    assert all(r['outcome'] == ('skip' if r['test_id'].startswith(clocked) else 'pass') for r in report['results']),         [r for r in report['results'] if r['outcome'] != 'pass']
-    assert all('clock control' in r['message'] for r in report['results'] if r['outcome'] == 'skip')
-    assert report['coverage']['system']['covered'] == len(SYSTEM_ACS) - len(clocked)
+    # Without the settings extension, clock-dependent cases and AC-21's LLM redirection skip whole.
+    clocked = ('T-AC10-', 'T-AC11-', 'T-AC12-', 'T-AC13-', 'T-AC15-')
+    skipped = clocked + ('T-AC21-', 'T-OPTIONAL-')
+    assert all(r['outcome'] == ('skip' if r['test_id'].startswith(skipped) else 'pass') for r in report['results']),         [r for r in report['results'] if r['outcome'] != 'pass']
+    assert all('clock control' in r['message'] for r in report['results'] if r['test_id'].startswith(clocked))
+    assert all('llm_base_url' in r['message'] for r in report['results'] if r['test_id'].startswith('T-AC21-'))
+    assert report['coverage']['system']['covered'] == len(SYSTEM_ACS) - len(clocked) - 1
+    # Design requirements whose every check skipped (clock and AC-21) are not covered.
+    assert report['coverage']['model']['covered'] == len(DESIGN_REQUIREMENTS) - 6
 
 
 def mock_app(tmp_path, handler, suite_factory=Suite):
@@ -127,7 +138,7 @@ class FastSuite(Suite):
     async def noop(self):
         pass
     ac06 = ac07 = ac08 = ac09 = ac20 = ac23 = controls = roles_and_headers = transitions_validation = optional = noop
-    ac10 = ac11 = ac12 = ac13 = ac14 = ac15 = ac22 = noop
+    ac10 = ac11 = ac12 = ac13 = ac14 = ac15 = ac22 = drafting = ac21 = ac19 = ac05 = ac04 = noop
 
 
 def happy_setup(r):
@@ -149,6 +160,7 @@ def test_failed_and_errored_cases_return_200_and_measured_code_coverage(tmp_path
         assert report['results'][1]['source'] == 'communication'
         assert report['results'][2]['source'] == 'system'
         assert report['coverage']['code']['covered'] == 2
+        assert 'model' not in report['coverage']  # Cross-team report: model coverage is omitted.
         assert report['coverage']['system']['covered'] == len(SYSTEM_ACS)  # Coverage is independent of pass/fail.
 
 
@@ -219,3 +231,63 @@ def test_failed_check_does_not_hide_later_checks(tmp_path):
     assert outcomes['T-AC03-ticketing']['message'] == 'First check fails'
     # A case that records nothing reports each planned check as a tester error, never a silent pass.
     assert all(r['outcome'] == 'error' and r['source'] == 'tester' for t, r in outcomes.items() if t.startswith('T-AC06-'))
+
+
+@pytest.mark.parametrize('status,body,expected', [
+    (503, {'message': 'Database warming up'}, {'message': 'Database warming up', 'source': 'system'}),
+    (409, {'error': 'CONFLICT'}, {'message': 'System setup failed with HTTP 409', 'source': 'system'}),
+    (500, None, {'message': 'System setup failed with HTTP 500', 'source': 'system'})])
+def test_setup_keeps_system_status_when_error_body_is_incomplete(tmp_path, status, body, expected):
+    handler = lambda r: httpx.Response(status, json=body) if body is not None else httpx.Response(status, text='oops')
+    app = mock_app(tmp_path, handler)
+    with TestClient(app) as client:
+        response = client.post('/tester/test/setup', json={'target_url': 'https://team-b.example.edu/system'})
+        assert response.status_code == status and response.json() == expected
+    with app.state.store.transaction() as db:
+        assert db.execute('SELECT COUNT(*) FROM tester_sessions').fetchone()[0] == 0
+
+
+class Req:
+    def __init__(self, host):
+        self.headers = {'host': host}
+        self.url = f'http://{host}/tester/test/run'
+
+
+def test_same_team_detection(monkeypatch):
+    from tracer.tester import same_team
+    monkeypatch.delenv('TRACER_OWN_SYSTEM_URLS', raising=False)
+    assert same_team('https://tracer-team10.vercel.app/system', Req('tracer-team10.vercel.app'))
+    assert not same_team('https://ece30861-f26-team7-tracer.vercel.app/system', Req('tracer-team10.vercel.app'))
+    monkeypatch.setenv('TRACER_OWN_SYSTEM_URLS', 'https://tracer-team10.vercel.app/system')
+    assert same_team('https://tracer-team10.vercel.app/system/', Req('localhost:8000'))
+    assert not same_team('http://localhost:8000/system', Req('localhost:8000'))
+
+
+def test_model_mapping_document_matches_suite():
+    from tracer.suite import model_coverage
+    doc = (ROOT / 'docs/model-coverage.md').read_text()
+    ids = [test_id for test_id, _, _ in cases()]
+    for rid, model, text, prefixes in DESIGN_REQUIREMENTS:
+        assert f'| {rid} | {model} | {text} |' in doc, f'{rid} missing or stale; run scripts/build_contracts.py'
+        assert any(t.startswith(tuple(prefixes)) for t in ids), f'{rid} maps to no planned check'
+    assert f'Total design requirements: {len(DESIGN_REQUIREMENTS)}.' in doc
+    none_run = model_coverage([{'test_id': t, 'outcome': 'skip'} for t in ids])
+    assert none_run['covered'] == 0 and none_run['total'] == len(DESIGN_REQUIREMENTS)
+
+
+class NoLlmSuite(FastSuite):
+    async def drafting(self):
+        async with self.check('T-DRAFT-wrong-role'):
+            pass
+        raise __import__('tracer.suite', fromlist=['SkipTest']).SkipTest('LLM unavailable')
+
+
+def test_ac_counts_only_when_its_own_checks_ran(tmp_path):
+    app = mock_app(tmp_path, happy_setup, NoLlmSuite)
+    with TestClient(app) as c:
+        sid = c.post('/tester/test/setup', json={'target_url':'https://team-b.example.edu/system'}).json()['session_id']
+        report = c.post('/tester/test/run', json={'session_id':sid}).json()
+    outcomes = {r['test_id']: r['outcome'] for r in report['results']}
+    assert outcomes['T-DRAFT-wrong-role'] == 'pass' and outcomes['T-AC16-draft-structure'] == 'skip'
+    # AC-16/17/18 were not evaluated, even though another check of the same case ran.
+    assert report['coverage']['system']['covered'] == len(SYSTEM_ACS) - 3

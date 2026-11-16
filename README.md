@@ -2,8 +2,8 @@
 
 Tracer is a FastAPI service for tracking cybersecurity incidents, importing
 evidence, recording human materiality determinations, computing SEC Form 8-K
-deadlines, recording filings and amendments, and maintaining an append-only
-audit trail. A separate tester API runs HTTP checks against a
+deadlines, recording filings and amendments, drafting the disclosure with an LLM
+(Google Gemini) that cites the evidence, and maintaining an append-only audit trail. A separate tester API runs HTTP checks against a
 compatible system using the agreed API contract.
 
 ## Local development
@@ -77,9 +77,37 @@ the run request.
 - Persistent PostgreSQL storage for deployment and SQLite for local development.
 - Stored tester reports with pass, fail, error, and skip outcomes.
 
-LLM drafting (REQ-15, REQ-16) is deferred to Phase 5 and returns `501`. Optional
-grouping, evidence tagging and voluntary Item 8.01 disclosure are not built. See
-[operation status](contracts/operation-status.json) for endpoint coverage.
+- LLM-drafted Form 8-K Item 1.05 / 6-K disclosures (REQ-15) for material incidents,
+  accepted by a Disclosure Approver. Every statement cites evidence of the incident;
+  an element without a valid citation is exactly `Not yet determined` (REQ-16). The
+  impact element needs evidence tagged with an impact category. Statements that state
+  or recommend a materiality conclusion are removed (REQ-08).
+- Sensitive technical detail (IP addresses, hostnames, CVEs, unpatched systems,
+  firewall rules, ports) is flagged per draft element (REQ-17).
+- An LLM error or 60 s of silence returns `503` `Drafting unavailable`; nothing else
+  depends on the LLM (REQ-20). Drafting never holds the database lock.
+- Voluntary Item 8.01 disclosure for NotMaterial incidents (REQ-18), incident groups
+  sharing one determination (REQ-04), and evidence impact-category tags (REQ-05).
+
+See [operation status](contracts/operation-status.json) for endpoint coverage.
+
+### LLM drafting setup
+
+Drafting calls an OpenAI-compatible `POST {llm_base_url}/chat/completions`. A
+session's `llm_base_url` defaults to Gemini; the API key is only ever sent to
+Google's endpoint, never to another URL a session supplies. For local development
+put the key in the git-ignored `.env.local` (only `GEMINI_*` lines are read from it):
+
+```
+GEMINI_API_KEY=your-key
+GEMINI_MODEL=gemini-3.5-flash-lite
+```
+
+On Vercel, add `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`) as encrypted
+environment variables. The tester hosts an LLM stub for failure tests (AC-21) at
+`/tester/llm-stub/error`, `/silent` and `/cite`; point a session at one with
+`PATCH /system/test/sessions/{id}/settings {"llm_base_url": ...}`. Set
+`TRACER_LLM_BASE_URL` to a stub to demo drafting without spending API quota.
 
 ## Validation
 
@@ -90,13 +118,17 @@ python -m coverage report
 ```
 
 CI checks regression tests, PostgreSQL integration and permissions, and repository
-history for secrets. The HTTP suite reports 156 individual checks covering AC-01
-to AC-03, AC-06 to AC-15, AC-20, AC-22 and AC-23 (one per AC-06 state pair, one per
+history for secrets. The HTTP suite reports 181 individual checks covering AC-01
+to AC-23 (one per AC-06 state pair, one per
 refused edit/delete and role, one per invalid input). Each check is its own result,
 so one failure does not hide the checks after it. Clock-dependent checks are
 reported as `skip` when a target has no settings PATCH, and AC-10/AC-22 are skipped
 when the target does not list REQ-09/REQ-21 as built. AC-11's
 730-date comparison against the `holidays` library runs in the unit tests.
+When the tester checks our own system (same host, or a URL in `TRACER_OWN_SYSTEM_URLS`),
+its report also includes `coverage.model`: the design requirements in
+[the model coverage mapping](docs/model-coverage.md) that at least one executed check
+evaluated. Cross-team reports omit it, as the class testing interface requires.
 Coverage measures exercised behavior; it does not imply that every feature is
 implemented.
 
@@ -108,6 +140,11 @@ implemented.
 | `TRACER_DB_PATH` | Local SQLite path; defaults to `data/tracer.sqlite3` |
 | `TRACER_APPROVED_TARGETS` | Comma-separated allowed system base URLs for the tester |
 | `TRACER_PROJECT_TIMEOUT_SECONDS` | Per-target request timeout; defaults to 10 |
+| `GEMINI_API_KEY` | Gemini API key for drafting; never committed |
+| `GEMINI_MODEL` | Gemini model ID; defaults to `gemini-3.5-flash-lite` |
+| `TRACER_LLM_BASE_URL` | Default `llm_base_url` for new sessions; defaults to Gemini |
+| `TRACER_STUB_SILENCE_SECONDS` | How long the tester's `silent` LLM stub waits; defaults to 75 |
+| `TRACER_OWN_SYSTEM_URLS` | Comma-separated system base URLs that count as our own for `coverage.model`; defaults to the tester's own host |
 | `TRACER_SUITE_TIMEOUT_SECONDS` | Suite timeout; defaults to 240. Vercel maxDuration is 300 seconds. Update any existing Vercel environment override to 240 and redeploy; the platform must support the configured function duration |
 
 The application is deployed on Vercel. Setup credentials belong only in the

@@ -1,0 +1,25 @@
+{
+  "description": "AC-18 labeled texts for the REQ-17 sensitive-detail check: 10 with technical detail an attacker could use, 10 without. Synthetic classroom data. Labels must be agreed by two team members before testing.",
+  "texts": [
+    {"id": "S01", "sensitive": true, "text": "The attacker connected from 203.0.113.45 and exported the customer table."},
+    {"id": "S02", "sensitive": true, "text": "Initial access used CVE-2026-31337 in the VPN appliance."},
+    {"id": "S03", "sensitive": true, "text": "About 4.2 GB of data was copied from server db-prod-03 before detection."},
+    {"id": "S04", "sensitive": true, "text": "The payroll server was unpatched and still running a 2019 build of the web framework."},
+    {"id": "S05", "sensitive": true, "text": "A firewall rule allowed inbound traffic on port 3389 from any address."},
+    {"id": "S06", "sensitive": true, "text": "Lateral movement reached fs01.corp and the backup controller."},
+    {"id": "S07", "sensitive": true, "text": "The intruder scanned the 10.20.0.0/16 network segment for open services."},
+    {"id": "S08", "sensitive": true, "text": "Remote desktop on port 3389 was exposed to the internet on the finance jump host."},
+    {"id": "S09", "sensitive": true, "text": "The mail gateway is end-of-life and has not received security updates since 2024."},
+    {"id": "S10", "sensitive": true, "text": "Credentials were reused on web-portal-2.internal to reach the order database."},
+    {"id": "C01", "sensitive": false, "text": "An unauthorized party accessed a customer database and copied records."},
+    {"id": "C02", "sensitive": false, "text": "The activity was detected on October 1, 2026, and contained the same day."},
+    {"id": "C03", "sensitive": false, "text": "Customer-facing ordering systems were unavailable for about six hours."},
+    {"id": "C04", "sensitive": false, "text": "The company engaged outside forensic experts and notified law enforcement."},
+    {"id": "C05", "sensitive": false, "text": "Ransomware encrypted several internal file servers used by the finance team."},
+    {"id": "C06", "sensitive": false, "text": "Personal information of approximately 12,000 customers may have been exposed."},
+    {"id": "C07", "sensitive": false, "text": "Operations were restored from backups over the following three days."},
+    {"id": "C08", "sensitive": false, "text": "The incident affected third-party payment processing for online orders."},
+    {"id": "C09", "sensitive": false, "text": "Remediation costs and lost revenue are still being assessed by management."},
+    {"id": "C10", "sensitive": false, "text": "Employees received a phishing email that led to a compromised account."}
+  ]
+}

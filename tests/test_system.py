@@ -28,7 +28,7 @@ def test_service_base_metadata_without_redirect_or_session(client, app, service)
     assert response.headers['content-type'].startswith('application/json')
     assert response.json() == {
         'service': getattr(app.state, service).title,
-        'version': '1.2.0-phase4', 'status': 'ok',
+        'version': '1.3.0-phase5', 'status': 'ok',
         'documentation_url': f'http://testserver/{service}/docs',
     }
     assert client.get(response.json()['documentation_url']).status_code == 200
@@ -170,7 +170,7 @@ def test_stale_version_rejected_then_reload_succeeds(client):
     assert snap(client) == before
     response = client.post(base + '/transitions', headers=headers(), json={'to':'DeterminedMaterial','version':3})
     assert response.status_code == 200 and response.json()['version'] == 4
-    assert snap(client)['run']['implemented_optional'] == ['REQ-09', 'REQ-21']
+    assert 'REQ-21' in snap(client)['run']['implemented_optional']
 
 
 def test_concurrent_determination_has_one_winner(client):

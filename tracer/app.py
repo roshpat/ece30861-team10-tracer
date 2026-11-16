@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -7,6 +8,22 @@ from .dashboard import build_dashboard
 from .store import Store
 from .system import build_system
 from .tester import build_tester
+
+
+
+def load_local_llm_settings(path=Path(__file__).resolve().parents[1] / '.env.local'):
+    """Read only GEMINI_* settings from a local, git-ignored .env.local for development.
+
+    Other keys in that file (such as a production DATABASE_URL) are deliberately ignored, so a
+    local server never touches deployed data. On Vercel the settings come from its environment.
+    """
+    if os.environ.get('VERCEL') or not path.is_file():
+        return
+    for line in path.read_text(encoding='utf-8').splitlines():
+        key, sep, value = line.strip().partition('=')
+        if sep and key.startswith('GEMINI_') and key not in os.environ:
+            os.environ[key] = value.strip().strip('"').strip("'")
+
 
 # Static landing page so the bare base URL points visitors at the APIs instead of a 404.
 LANDING = '''<!doctype html>
@@ -21,9 +38,9 @@ li{margin:.5rem 0}
 @media (prefers-color-scheme:dark){body{color:#e6e6e6;background:#151515}a{color:#7ab7ff}code{background:#2a2a2a}}
 </style></head><body>
 <h1>Tracer &mdash; Team 10</h1>
-<p>Phase 4 service for tracking cybersecurity incidents, evidence, human materiality
-determinations, Form 8-K/6-K deadlines, filings, amendments and an append-only audit trail
-(SEC Form 8-K Item 1.05).</p>
+<p>Phase 5 service for tracking cybersecurity incidents, evidence, human materiality
+determinations, Form 8-K/6-K deadlines, filings, amendments, LLM-drafted disclosures with
+evidence citations, and an append-only audit trail (SEC Form 8-K Item 1.05).</p>
 <ul>
 <li><a href="system/docs">System API docs</a> &mdash; base URL <code>/system</code></li>
 <li><a href="tester/docs">Tester API docs</a> &mdash; base URL <code>/tester</code></li>
@@ -35,16 +52,17 @@ determinations, Form 8-K/6-K deadlines, filings, amendments and an append-only a
 </body></html>'''
 
 
-def create_app(db_path=None, client_factory=None, suite_factory=None):
+def create_app(db_path=None, client_factory=None, suite_factory=None, llm_client_factory=None):
+    load_local_llm_settings()
     database = db_path or os.environ.get('DATABASE_URL')
     if not database:
         if os.environ.get('VERCEL'):
             raise RuntimeError('DATABASE_URL is required on Vercel; local SQLite is not persistent')
         database = os.environ.get('TRACER_DB_PATH', 'data/tracer.sqlite3')
     store = Store(database)
-    app = FastAPI(title='Tracer Phase 4', version='1.2.0-phase4')
+    app = FastAPI(title='Tracer Phase 5', version='1.3.0-phase5')
     app.state.store = store
-    system = build_system(store)
+    system = build_system(store, llm_client_factory)
     options = {'client_factory': client_factory}
     if suite_factory:
         options['suite_factory'] = suite_factory
@@ -77,7 +95,7 @@ def create_app(db_path=None, client_factory=None, suite_factory=None):
             store.check()
         except Exception:
             return JSONResponse({'status': 'unavailable', 'database': 'unavailable'}, status_code=503)
-        return {'status': 'ok', 'phase': 4}
+        return {'status': 'ok', 'phase': 5}
 
     return app
 

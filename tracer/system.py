@@ -1,6 +1,7 @@
-"""Phase 4 project behavior. Test controls follow the class session interface."""
+"""Phase 5 project behavior. Test controls follow the class session interface."""
 import copy
 import json
+import os
 import re
 import uuid
 from datetime import datetime, time, timedelta, timezone
@@ -10,6 +11,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from .businessdays import add_business_days, business_days_left
+from .llm import GEMINI_BASE_URL, UNAVAILABLE, DraftingUnavailable, draft_elements
 from .store import Store
 from .validation import APIError, ORIGINAL, day, decode, fail, timestamp, utcnow, validate
 
@@ -23,7 +25,9 @@ ALLOWED = {('DeterminedMaterial', 'DisclosureDelayed'), ('DisclosureDelayed', 'D
            ('DisclosureRecorded', 'Closed')}
 # Filing moves these states to DisclosureRecorded; in them the required filing is still missing.
 FILING_FROM = {'DeterminedMaterial', 'DisclosureDelayed', 'AmendmentPending'}
-OPTIONAL = ['REQ-09', 'REQ-21']
+# A disclosure is still being prepared in these states, so drafting is allowed (REQ-15).
+DRAFTABLE = FILING_FROM
+OPTIONAL = ['REQ-04', 'REQ-05', 'REQ-09', 'REQ-17', 'REQ-18', 'REQ-20', 'REQ-21']
 
 
 def flags(incident, run):
@@ -89,8 +93,17 @@ def identity(request, db, roles, iid=None):
     return sid, run, incident, request.headers['X-User-Id']
 
 
-def build_system(store):
-    app = FastAPI(title='Tracer Phase 4 System')
+def find_draft(db, sid, draft_id):
+    for row in db.execute('SELECT data FROM incidents WHERE run_id=?', (sid,)):
+        incident = json.loads(row['data'])
+        for draft in incident.get('drafts', []):
+            if draft['draft_id'] == draft_id:
+                return incident, draft
+    raise APIError(404, 'NOT_FOUND', 'Draft not found in this test session')
+
+
+def build_system(store, llm_client_factory=None):
+    app = FastAPI(title='Tracer Phase 5 System')
     app.state.store = store
 
     @app.exception_handler(APIError)
@@ -134,7 +147,8 @@ def build_system(store):
             run = {'run_id': sid, 'test_now': settings['test_now'],
                    'registrant_type': settings['registrant_type'],
                    'at_risk_threshold_days': settings.get('at_risk_threshold_days', 7),
-                   'llm_base_url': settings.get('llm_base_url', 'https://llm-stub.example/v1'),
+                   'llm_base_url': settings.get('llm_base_url',
+                                                os.environ.get('TRACER_LLM_BASE_URL', GEMINI_BASE_URL)),
                    'implemented_optional': list(OPTIONAL)}
             db.execute('INSERT INTO runs VALUES(?,?)', (sid, json.dumps(run)))
         return {'session_id': sid}
@@ -177,6 +191,30 @@ def build_system(store):
             db.execute('UPDATE runs SET data=? WHERE id=?', (json.dumps(run), session_id))
             return run
 
+    async def create_draft(request, iid):
+        # The LLM call runs between two short transactions: holding the global write lock for
+        # up to 60 s would stall every other session (REQ-20 keeps the rest of the system usable).
+        with store.transaction() as db:
+            sid, run, incident, user = identity(request, db, APPROVER, iid)
+            if not incident['determination'] or incident['determination']['decision'] != 'Material':
+                raise APIError(409, 'NOT_MATERIAL', 'Drafts are only prepared for material incidents')
+            if incident['state'] not in DRAFTABLE:
+                raise APIError(409, 'INVALID_TRANSITION', 'No disclosure is being prepared in this state')
+        try:
+            elements = await draft_elements(incident, incident['required_form'], run['llm_base_url'],
+                                            llm_client_factory)
+        except DraftingUnavailable:
+            raise APIError(503, 'DRAFTING_UNAVAILABLE', UNAVAILABLE)
+        draft = {'draft_id': new_id('draft'), 'incident_id': iid, 'form_type': incident['required_form'],
+                 'elements': elements, 'advisory': True, 'status': 'Proposed',
+                 'accepted_by': None, 'accepted_at': None}
+        with store.transaction() as db:
+            current = Store.incident(db, sid, iid)
+            # Drafts are kept with their incident; they change neither its state nor its version.
+            current.setdefault('drafts', []).append(draft)
+            Store.save_incident(db, sid, current)
+        return JSONResponse(draft, status_code=201)
+
     async def project(request: Request):
         raw = await request.body()
         path = local_path(request).rstrip('/')
@@ -185,26 +223,66 @@ def build_system(store):
         forbidden = method in {'PUT', 'DELETE'} and (path.endswith('/audit') or
                      bool(re.fullmatch(r'/incidents/[^/]+', path)) or '/evidence/' in path)
         forbidden |= method == 'PATCH' and path.endswith('/audit')
-        deferred = path.endswith(('/drafts', '/accept'))
         # Replace/delete is not a Responder or Board operation, so those roles get 403 before the
         # approver's 405 (contract role rule and error order; agreed with Team 7 after cross-testing).
-        roles = ALL if method == 'GET' else APPROVER if (
-            forbidden or deferred or path.endswith(('/determination', '/transitions', '/filings'))) else WRITERS
+        roles = ALL if method == 'GET' else APPROVER if (forbidden or path.endswith(
+            ('/determination', '/transitions', '/filings', '/drafts', '/accept'))) else WRITERS
+        if method == 'POST' and path.endswith('/drafts'):
+            return await create_draft(request, iid)
         with store.transaction() as db:
             sid, run, incident, user = identity(request, db, roles, iid)
             if forbidden:
                 raise APIError(405, 'METHOD_NOT_ALLOWED', 'Records cannot be replaced or hard-deleted')
-            if deferred:
-                raise APIError(501, 'NOT_IMPLEMENTED', 'Required capability deferred to Phase 5')
             if method == 'GET':
                 if path.endswith('/audit'):
                     entries = [json.loads(r['data']) for r in db.execute(
                         'SELECT data FROM audit WHERE run_id=? AND incident_id=? ORDER BY seq', (sid, iid))]
                     return {'entries': entries}
                 return present(incident, run)
-            if path == '/groups' or method == 'PATCH':
-                raise APIError(501, 'NOT_IMPLEMENTED', 'Optional capability not implemented')
+            if path.endswith('/accept'):
+                owner, draft = find_draft(db, sid, request.path_params['draft_id'])
+                if draft['status'] == 'Accepted':
+                    raise APIError(409, 'CONFLICT', 'Draft was already accepted')
+                before = {'draft_id': draft['draft_id'], 'status': draft['status']}
+                draft.update(status='Accepted', accepted_by=user, accepted_at=utcnow())
+                Store.save_incident(db, sid, owner)
+                audit(db, sid, user, 'accept_draft', owner['incident_id'], before,
+                      {k: draft[k] for k in ('draft_id', 'status', 'accepted_by', 'accepted_at')})
+                return draft
             data = decode(raw)
+            if method == 'PATCH':
+                # REQ-05: impact-category tags; like imports, tagging does not bump the version.
+                validate('TagRequest', data)
+                eid = request.path_params['evidence_id']
+                item = next((e for e in incident['evidence'] if e['evidence_id'] == eid), None)
+                if item is None:
+                    raise APIError(404, 'NOT_FOUND', 'Evidence not found on this incident')
+                before = {'evidence_id': eid, 'impact_categories': item['impact_categories']}
+                item['impact_categories'] = data['impact_categories']
+                Store.save_incident(db, sid, incident)
+                audit(db, sid, user, 'tag_evidence', iid, before,
+                      {'evidence_id': eid, 'impact_categories': item['impact_categories']})
+                return item
+            if path == '/groups':
+                # REQ-04: related UnderAssessment incidents share one materiality assessment.
+                validate('GroupRequest', data)
+                members = []
+                for n, member_id in enumerate(data['incident_ids']):
+                    member = Store.incident(db, sid, member_id)
+                    if member is None:
+                        raise APIError(404, 'NOT_FOUND', f'Incident incident_ids[{n}] not found in this session')
+                    if member['state'] != 'UnderAssessment' or member['group_id']:
+                        raise APIError(409, 'CONFLICT', 'Group members must be UnderAssessment and ungrouped')
+                    members.append(member)
+                group_id = new_id('group')
+                for member in members:
+                    before = {'group_id': None, 'version': member['version']}
+                    member['group_id'] = group_id
+                    member['version'] += 1
+                    Store.save_incident(db, sid, member)
+                    audit(db, sid, user, 'create_group', member['incident_id'], before,
+                          {'group_id': group_id, 'version': member['version']})
+                return JSONResponse({'group_id': group_id, 'incident_ids': data['incident_ids']}, status_code=201)
             if path == '/incidents':
                 validate('CreateIncidentRequest', data)
                 if day(data['discovery_date']) > timestamp(run['test_now'], 'test_now').date():
@@ -244,8 +322,9 @@ def build_system(store):
                 return JSONResponse({'evidence': normalized}, status_code=201)
             if path.endswith('/determination'):
                 validate('DeterminationRequest', data)
-                if 'voluntary_disclosure' in data:
-                    raise APIError(501, 'NOT_IMPLEMENTED', 'REQ-18 is not implemented')
+                voluntary = data.get('voluntary_disclosure', False)
+                if voluntary and data['decision'] != 'NotMaterial':
+                    fail('voluntary_disclosure', 'Voluntary Item 8.01 disclosure applies only to NotMaterial')
                 if not (day(incident['discovery_date']) <= day(data['determination_date']) <=
                         timestamp(run['test_now'], 'test_now').date()):
                     fail('determination_date', 'Determination date must be between discovery and test today')
@@ -255,22 +334,32 @@ def build_system(store):
                 check_version(data, incident)
                 if incident['state'] != 'UnderAssessment':
                     raise APIError(409, 'INVALID_TRANSITION', 'Determinations require UnderAssessment')
-                before = {k: copy.deepcopy(incident[k]) for k in (
-                    'state', 'determination', 'required_form', 'due_date', 'flags', 'version')}
-                incident['determination'] = {k: data[k] for k in (
+                determination = {k: data[k] for k in (
                     'decision', 'determination_date', 'rationale', 'evidence_refs')}
-                incident['determination'].update(recorded_by=user, recorded_at=utcnow())
+                if 'voluntary_disclosure' in data:
+                    determination['voluntary_disclosure'] = voluntary
+                determination.update(recorded_by=user, recorded_at=utcnow())
                 material = data['decision'] == 'Material'
-                incident['state'] = 'DeterminedMaterial' if material else 'DeterminedNotMaterial'
                 domestic = run['registrant_type'] == 'Domestic'
-                incident['required_form'] = ('8-K Item 1.05' if domestic else '6-K') if material else None
-                # REQ-10/REQ-12: only domestic material incidents run the four-business-day clock.
-                incident['due_date'] = (add_business_days(day(data['determination_date']), 4).isoformat()
-                                        if material and domestic else None)
-                incident['version'] += 1
-                Store.save_incident(db, sid, incident)
-                audit(db, sid, user, 'record_determination', iid, before,
-                      {k: incident[k] for k in before})
+                # REQ-04: one determination covers every incident in the group.
+                members = [incident] + ([m for m in (json.loads(r['data']) for r in db.execute(
+                    'SELECT data FROM incidents WHERE run_id=?', (sid,)))
+                    if m['group_id'] == incident['group_id'] and m['incident_id'] != iid]
+                    if incident['group_id'] else [])
+                for member in members:
+                    before = {k: copy.deepcopy(member[k]) for k in (
+                        'state', 'determination', 'required_form', 'due_date', 'flags', 'version')}
+                    member['determination'] = dict(determination)
+                    member['state'] = 'DeterminedMaterial' if material else 'DeterminedNotMaterial'
+                    member['required_form'] = (('8-K Item 1.05' if domestic else '6-K') if material
+                                               else '8-K Item 8.01' if voluntary else None)
+                    # REQ-10/REQ-12: only domestic material incidents run the four-business-day clock.
+                    member['due_date'] = (add_business_days(day(data['determination_date']), 4).isoformat()
+                                          if material and domestic else None)
+                    member['version'] += 1
+                    Store.save_incident(db, sid, member)
+                    audit(db, sid, user, 'record_determination', member['incident_id'], before,
+                          {k: member[k] for k in before})
                 return present(incident, run)
             if path.endswith('/transitions'):
                 validate('TransitionRequest', data)

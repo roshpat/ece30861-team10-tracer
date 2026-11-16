@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import uuid
 from urllib.parse import urlsplit
 
@@ -11,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from .suite import COMPONENTS, SYSTEM_ACS, Suite, TargetError, cases, outcome, plan
+from .suite import COMPONENTS, SYSTEM_ACS, Suite, TargetError, cases, model_coverage, outcome, plan
 from .system import COVERAGE
 from .validation import APIError, decode, fail
 
@@ -56,11 +57,42 @@ def validate_sid(data):
 def empty_report(sid, target):
     return {'session_id': sid, 'target_url': target, 'results': [], 'coverage': {
         'code': dict(COVERAGE),
-        'component': {'covered': 0, 'total': len(COMPONENTS), 'basis': 'Phase 4 pod components: ' + ', '.join(COMPONENTS)},
+        'component': {'covered': 0, 'total': len(COMPONENTS), 'basis': 'Phase 5 pod components: ' + ', '.join(COMPONENTS)},
         'system': {'covered': 0, 'total': len(SYSTEM_ACS),
-                   'basis': 'Phase 3-4 API acceptance criteria; at least one planned check attempted per AC; skipped '
-                            'optional ACs not counted; AC-09/23 API portions only; AC-12 dashboard is a demonstration'},
+                   'basis': 'Pod acceptance criteria AC-01 to AC-23; at least one planned check executed per AC; '
+                            'fully skipped ACs not counted; AC-09/23 API portions only; AC-12 dashboard and '
+                            'AC-16/17 reviewer judgment are outside the automated suite'},
     }}
+
+
+def public_netloc(request):
+    return request.headers.get('x-forwarded-host') or request.headers.get('host') or urlsplit(str(request.url)).netloc
+
+
+def same_team(target, request):
+    """True when the target is this team's own system (coverage.model is own-system only).
+
+    TRACER_OWN_SYSTEM_URLS lists the team's system base URLs explicitly; otherwise a target on
+    the host serving this tester is ours, since both services deploy together.
+    """
+    own = [u.strip().rstrip('/') for u in os.environ.get('TRACER_OWN_SYSTEM_URLS', '').split(',') if u.strip()]
+    if own:
+        return target.rstrip('/') in own
+    return urlsplit(target).netloc.lower() == public_netloc(request).lower()
+
+
+def stub_url(request):
+    """Public base URL of this tester's LLM stub, derived from the /test/run request itself.
+
+    request.base_url drops the mount prefix (/tester), so use the full request path; behind a
+    proxy such as Vercel, the forwarded scheme is the one other teams' systems must call.
+    """
+    url = str(request.url).split('?', 1)[0]
+    base = url[:url.rindex('/test/run')]
+    scheme = request.headers.get('x-forwarded-proto')
+    if scheme in {'http', 'https'}:
+        base = scheme + base[base.index('://'):]
+    return base + '/llm-stub'
 
 
 def unreported(suite, ids):
@@ -80,7 +112,7 @@ def validate_code_coverage(value):
 
 
 def build_tester(store, client_factory=None, suite_factory=Suite):
-    app = FastAPI(title='Tracer Phase 4 Tester')
+    app = FastAPI(title='Tracer Phase 5 Tester')
     app.state.tasks = {}
     timeout = float(os.environ.get('TRACER_PROJECT_TIMEOUT_SECONDS', '10'))
     suite_limit = float(os.environ.get('TRACER_SUITE_TIMEOUT_SECONDS', '240'))
@@ -89,6 +121,28 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
         if client_factory:
             return client_factory(target)
         return httpx.AsyncClient(base_url=target.rstrip('/') + '/', timeout=timeout, follow_redirects=False, trust_env=False)
+
+    @app.post('/llm-stub/{mode}/chat/completions', include_in_schema=False)
+    async def llm_stub(mode: str, request: Request):
+        """OpenAI-compatible LLM stub for any team's system (AC-21 fault injection).
+
+        error: answers HTTP 500 at once. silent: never answers within the 60 s drafting limit.
+        cite: a well-formed draft citing the first evidence ID in the prompt, for offline checks.
+        """
+        if mode == 'error':
+            return JSONResponse({'error': {'message': 'Injected LLM failure'}}, status_code=500)
+        if mode == 'silent':
+            await asyncio.sleep(float(os.environ.get('TRACER_STUB_SILENCE_SECONDS', '75')))
+            return JSONResponse({'error': {'message': 'Stub stayed silent'}}, status_code=504)
+        if mode == 'cite':
+            body = await request.json()
+            prompt = ' '.join(str(m.get('content', '')) for m in body.get('messages', []) if isinstance(m, dict))
+            found = re.search(r'"evidence_id"\s*:\s*"([^"]+)"', prompt)
+            ref = found.group(1) if found else 'unknown'
+            text = {name: {'text': f'Synthetic {name} statement supported by the cited evidence.', 'citations': [ref]}
+                    for name in ('nature', 'scope', 'timing', 'impact')}
+            return {'choices': [{'message': {'role': 'assistant', 'content': json.dumps(text)}}]}
+        return JSONResponse({'error': {'message': 'Unknown stub mode'}}, status_code=404)
 
     @app.exception_handler(APIError)
     async def api_error(request, exc):
@@ -117,11 +171,16 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
         try:
             body = response.json()
         except ValueError:
+            body = None
+        if response.status_code >= 400:
+            # Forward the system's own status, message and source; fill in only what it left out.
+            body = body if isinstance(body, dict) else {}
+            message = body.get('message') if isinstance(body.get('message'), str) and body['message'].strip() else                 f'System setup failed with HTTP {response.status_code}'
+            source = body.get('source') if body.get('source') in {'system', 'tester', 'communication', 'unknown'}                 else 'system'
+            return JSONResponse({'message': message, 'source': source}, status_code=response.status_code)
+        if body is None:
             raise APIError(500, 'SETUP_FAILED', 'System setup returned invalid JSON', source='system')
         if response.status_code != 201:
-            if isinstance(body, dict) and body.get('message') and body.get('source') in {
-                    'system', 'tester', 'communication', 'unknown'} and response.status_code >= 400:
-                return JSONResponse(body, status_code=response.status_code)
             raise APIError(500, 'SETUP_FAILED', 'System setup returned an unexpected response', source='system')
         if not isinstance(body, dict) or body.get('session_id') != sid:
             raise APIError(500, 'SETUP_FAILED', 'System setup did not return the supplied session ID', source='system')
@@ -129,7 +188,7 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
             db.execute('INSERT INTO tester_sessions VALUES(?,?,?,NULL)', (sid, target, 'ready'))
         return {'session_id': sid}
 
-    async def execute(sid, target):
+    async def execute(sid, target, stub_base=None, own=False):
         report = empty_report(sid, target)
         aborted = False
         suite = None
@@ -137,6 +196,7 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
         try:
             async with client(target) as c:
                 suite = suite_factory(c, sid)
+                suite.stub_base = stub_base
                 report['results'] = suite.results  # Checks record into the report as they finish.
                 suite.components.add('session_control')  # Target preparation already succeeded.
                 for method, acs, ids in plan():
@@ -155,8 +215,14 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
                     for test_id in unreported(suite, ids):
                         suite.record(test_id, {'outcome': 'error', 'source': 'tester',
                                                'message': 'Planned check was not executed by the suite.'})
-                    if all(r['outcome'] == 'skip' for r in suite.results if r['test_id'] in ids):
-                        suite.acs.difference_update(acs)
+                    for ac in acs:
+                        # An AC counts only if one of its own checks (T-AC16-..., say) executed; checks of
+                        # the same case that test something else do not evaluate it.
+                        tag = 'T-' + ac.replace('-', '')
+                        evaluating = [r for r in suite.results if r['test_id'] in ids and r['test_id'].startswith(tag)]
+                        if all(r['outcome'] == 'skip' for r in (evaluating or
+                               [r for r in suite.results if r['test_id'] in ids])):
+                            suite.acs.discard(ac)
                     report['coverage']['component']['covered'] = len(suite.components)
                     report['coverage']['system']['covered'] = len(suite.acs)
                     with store.transaction() as db:
@@ -187,14 +253,17 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
             for test_id, _, _ in cases():
                 if test_id not in completed:
                     report['results'].append({'test_id': test_id, 'outcome': 'skip', 'message': 'Not executed after tester abort.'})
+            if own:
+                # Phase 5: model coverage appears only when the tester checks its own team's system.
+                report['coverage']['model'] = model_coverage(report['results'])
             with store.transaction() as db:
                 db.execute('UPDATE tester_sessions SET status=?,report=? WHERE id=?',
                            ('aborted' if aborted else 'complete', json.dumps(report), sid))
         return aborted, report
 
-    async def bounded_execute(sid, target):
+    async def bounded_execute(sid, target, stub_base=None, own=False):
         # wait_for cancels the execution task; execute catches cancellation and persists its report.
-        return await asyncio.wait_for(execute(sid, target), timeout=suite_limit)
+        return await asyncio.wait_for(execute(sid, target, stub_base, own), timeout=suite_limit)
 
     @app.post('/test/run')
     async def run(request: Request):
@@ -205,7 +274,8 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
                 raise APIError(409, 'CONFLICT', 'This session has already started its one suite', source='tester')
             db.execute("UPDATE tester_sessions SET status='running' WHERE id=?", (sid,))
             target = session['target']
-        task = asyncio.create_task(bounded_execute(sid, target))
+        # The target's failure tests call back into this tester's LLM stub (AC-21).
+        task = asyncio.create_task(bounded_execute(sid, target, stub_url(request), same_team(target, request)))
         app.state.tasks[sid] = task
         task.add_done_callback(lambda _: app.state.tasks.pop(sid, None))
         aborted, report = await asyncio.shield(task)

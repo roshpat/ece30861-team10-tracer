@@ -4,6 +4,8 @@ Each case method runs a group of named checks. Every check is reported as its ow
 result, so one failed check never hides the outcome of the checks after it.
 """
 import json
+import re
+import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -19,9 +21,60 @@ def instant(value):
     # The contract only requires RFC 3339 date-time, so 'Z' and '+00:00' name the same instant.
     return datetime.fromisoformat(value.replace('Z', '+00:00'))
 COMPONENTS = ['session_control', 'incident_storage', 'evidence_ingestion', 'workflow', 'deadlines',
-              'filings', 'audit']
-SYSTEM_ACS = ['AC-01', 'AC-02', 'AC-03', 'AC-06', 'AC-07', 'AC-08', 'AC-09', 'AC-10', 'AC-11', 'AC-12',
-              'AC-13', 'AC-14', 'AC-15', 'AC-20', 'AC-22', 'AC-23']
+              'filings', 'drafting', 'audit']
+SYSTEM_ACS = ['AC-01', 'AC-02', 'AC-03', 'AC-04', 'AC-05', 'AC-06', 'AC-07', 'AC-08', 'AC-09', 'AC-10',
+              'AC-11', 'AC-12', 'AC-13', 'AC-14', 'AC-15', 'AC-16', 'AC-17', 'AC-18', 'AC-19', 'AC-20',
+              'AC-21', 'AC-22', 'AC-23']
+# Model coverage (Phase 5, own-system runs only): the design requirements from Team 10's models and
+# the checks that evaluate each. docs/model-coverage.md publishes this mapping; a unit test keeps
+# the two in step. A requirement counts as covered when at least one of its checks was executed.
+MODEL_VERSION = 'Team 10 design models v1.3.0-phase5'
+MODEL_MAPPING_URL = 'https://github.com/roshpat/ece30861-team10-tracer/blob/main/docs/model-coverage.md'
+DESIGN_REQUIREMENTS = [
+    ('DR-01', 'State machine', 'Only the listed transitions succeed; every other pair is rejected unchanged',
+     ['T-AC06-', 'T-AC09-API-to-', 'T-TRANSITION-']),
+    ('DR-02', 'State machine', 'Only a Disclosure Approver leaves UnderAssessment, by a determination citing evidence',
+     ['T-AC07-', 'T-AC08-']),
+    ('DR-03', 'State machine', 'The system never sets or recommends materiality on its own',
+     ['T-AC09-API-determination-empty', 'T-AC09-API-draft-no-materiality']),
+    ('DR-04', 'Deadline model', 'Domestic material incidents are due 4 business days after determination',
+     ['T-AC11-']),
+    ('DR-05', 'Deadline model', 'Warning and overdue flags follow the clock and clear when the filing is recorded',
+     ['T-AC12-']),
+    ('DR-06', 'Deadline model', 'Foreign private issuers use Form 6-K with no clock and a home-country date',
+     ['T-AC13-']),
+    ('DR-07', 'Deadline model', 'At-risk flag after the threshold while UnderAssessment', ['T-AC10-']),
+    ('DR-08', 'Disclosure model', 'A filing records form, date and accession number and moves to DisclosureRecorded',
+     ['T-AC14-']),
+    ('DR-09', 'Disclosure model', 'Newly available information moves to AmendmentPending with an 8-K/A due date',
+     ['T-AC15-']),
+    ('DR-10', 'Disclosure model', 'NotMaterial with voluntary disclosure uses 8-K Item 8.01', ['T-AC19-']),
+    ('DR-11', 'Drafting model', 'Drafts cite only the incident evidence and mark unsupported elements',
+     ['T-AC16-', 'T-AC17-']),
+    ('DR-12', 'Drafting model', 'Drafts flag sensitive technical detail', ['T-AC18-']),
+    ('DR-13', 'Drafting model', 'An LLM failure gives "Drafting unavailable" and blocks nothing else', ['T-AC21-']),
+    ('DR-14', 'Drafting model', 'Only a Disclosure Approver drafts and accepts; acceptance is audited', ['T-DRAFT-']),
+    ('DR-15', 'Data model', 'Evidence from ticketing and SIEM is normalized and stored atomically',
+     ['T-AC02', 'T-AC03-', 'T-AC20-import-no-partial-write']),
+    ('DR-16', 'Data model', 'Evidence carries impact-category tags', ['T-AC05-']),
+    ('DR-17', 'Data model', 'Grouped incidents share one determination', ['T-AC04-']),
+    ('DR-18', 'Data model', 'Every change bumps the version and stale saves are rejected', ['T-AC22-']),
+    ('DR-19', 'Architecture', 'Audit is append-only and records are never replaced or hard-deleted',
+     ['T-AC23-API-']),
+    ('DR-20', 'Architecture', 'Invalid input is rejected with the field named and no stored change',
+     ['T-AC20-', 'T-AC01']),
+    ('DR-21', 'Architecture', 'Sessions are isolated and identified by headers; roles are enforced',
+     ['T-CONTROL-', 'T-ROLES-', 'T-HEADERS-']),
+]
+NOT_DETERMINED = 'Not yet determined'
+UNAVAILABLE = 'Drafting unavailable'
+DRAFT_TIMEOUT = 75  # A target may take up to its 60 s LLM limit before answering a draft request.
+ERROR_WITHIN = 5  # AC-21(a): seconds allowed for an LLM error to become "Drafting unavailable".
+SILENT_WINDOW = (58, 62)  # AC-21(b): an unanswering LLM gives "Drafting unavailable" at 60 s +/- 2 s.
+IMPACT_CATEGORIES = ['operational', 'financial', 'legal_regulatory', 'reputational', 'data_compromised']
+# AC-09(c), automated part: wording that states or recommends a materiality conclusion.
+MATERIALITY = re.compile(r'\b(is|was|are|were|be|been|deemed|considered|determined)\s+(not\s+|im)?material\b|'
+                         r'\bmateriality\b|\b(we|i)\s+(recommend|conclude|advise)\b', re.I)
 DEFAULT_NOW = '2026-10-05T15:00:00Z'
 ACCESSION = '0001234567-26-000123'
 # Section 3.2.1 edges and the only operation allowed to perform each; every other pair is a 409.
@@ -115,11 +168,15 @@ class Suite:
             return None
 
     async def call(self, method, path, payload=None, status=200, role='DisclosureApprover', code=None,
-                   run=None, headers=None):
+                   run=None, headers=None, timeout=None):
         h = {'X-Test-Run': run or self.sid, 'X-User-Id': 'tester-user', 'X-User-Role': role}
         if headers is not None:
             h = headers
         kwargs = {'headers': h}
+        if timeout is not None:
+            kwargs['timeout'] = timeout
+        if path.endswith(('/drafts', '/accept')):
+            self.components.add('drafting')
         if payload is not None:
             kwargs['json'] = payload
         response = await self.client.request(method, path.lstrip('/'), **kwargs)
@@ -206,9 +263,18 @@ class Suite:
     async def snapshot(self):
         return await self.call('GET', f'/test/report/{self.sid}')
 
-    async def unchanged(self, method, path, body, status=400, code='VALIDATION_ERROR', role='DisclosureApprover'):
+    async def llm_url(self, url):
+        """Point this session's drafting at another LLM through the settings extension."""
+        response = await self.client.patch(f'test/sessions/{self.sid}/settings', json={'llm_base_url': url})
+        if response.status_code in {404, 405, 501}:
+            raise SkipTest(f'Target cannot change llm_base_url (settings PATCH returned {response.status_code})')
+        if response.status_code != 200:
+            raise TargetError(f'Settings PATCH returned unexpected {response.status_code}')
+
+    async def unchanged(self, method, path, body, status=400, code='VALIDATION_ERROR', role='DisclosureApprover',
+                        timeout=None):
         before = await self.snapshot()
-        result = await self.call(method, path, body, status=status, code=code, role=role)
+        result = await self.call(method, path, body, status=status, code=code, role=role, timeout=timeout)
         assert await self.snapshot() == before, f'{method} {path}: rejected request changed stored data'
         return result
 
@@ -615,15 +681,186 @@ class Suite:
             await self.unchanged('POST', base, {'to': 'DisclosureDelayed', 'version': i['version']},
                                  status=403, code='FORBIDDEN_ROLE', role='Responder')
 
+    async def drafting(self):
+        """REQ-15/16 (AC-16, AC-17), REQ-08 (AC-09 part c, automated) and REQ-17 (AC-18) on a real draft."""
+        built = (await self.snapshot())['run'].get('implemented_optional', [])
+        u, _ = await self.prepared()
+        async with self.check('T-DRAFT-wrong-role'):
+            m, _ = await self.prepared('DeterminedMaterial')
+            await self.unchanged('POST', f"/incidents/{m['incident_id']}/drafts", None, status=403,
+                                 code='FORBIDDEN_ROLE', role='Responder')
+        async with self.check('T-DRAFT-not-material'):
+            await self.unchanged('POST', f"/incidents/{u['incident_id']}/drafts", None, status=409,
+                                 code='NOT_MATERIAL', timeout=DRAFT_TIMEOUT)
+        async with self.check('T-DRAFT-unknown-draft'):
+            await self.unchanged('POST', '/drafts/draft-does-not-exist/accept', None, status=404, code='NOT_FOUND')
+        # A material incident with several ticketing and SIEM items gives the model something to cite.
+        i = await self.create()
+        base = f"/incidents/{i['incident_id']}"
+        evidence = []
+        for source in ['ticketing', 'siem']:
+            fixture = json.loads((ROOT / f'fixtures/{source}.json').read_text())
+            fixture['items'] = fixture['items'][:3]
+            evidence += (await self.call('POST', base + '/evidence/import', fixture, status=201,
+                                         role='Responder'))['evidence']
+        await self.call('POST', base + '/determination', self.determination(evidence[0], version=i['version']))
+        before = await self.call('GET', base)
+        draft = await self.call('POST', base + '/drafts', None, status=(201, 503), timeout=DRAFT_TIMEOUT)
+        if draft.get('error') == 'DRAFTING_UNAVAILABLE':
+            raise SkipTest("Target's LLM was unavailable (503), so draft content could not be checked")
+        elements = draft.get('elements', {})
+        async with self.check('T-AC16-draft-structure'):
+            validate('Draft', draft)
+            assert draft['form_type'] == before['required_form'], f"form_type {draft['form_type']}"
+            assert draft['advisory'] is True and draft['status'] == 'Proposed', f"{draft['advisory']}, {draft['status']}"
+            assert set(elements) == {'nature', 'scope', 'timing', 'impact'}, f'elements {sorted(elements)}'
+        async with self.check('T-AC16-elements-filled'):
+            empty = [name for name, el in elements.items() if not el.get('text', '').strip()]
+            assert not empty, f'elements without text: {empty}'
+        async with self.check('T-AC17-citations-valid'):
+            valid = {e['evidence_id'] for e in before['evidence']}
+            for name, el in elements.items():
+                unknown = set(el['citations']) - valid
+                assert not unknown, f'{name} cites evidence not on this incident: {sorted(unknown)}'
+                if el['text'] == NOT_DETERMINED:
+                    assert not el['citations'] and not el['sensitive_flags'], f'{name}: "{NOT_DETERMINED}" with citations or flags'
+                else:
+                    assert el['citations'], f'{name} has a statement without citations'
+        async with self.check('T-AC09-API-draft-no-materiality'):
+            assert not {'materiality', 'decision', 'material'} & set(draft), 'draft carries a materiality field'
+            found = {name: m.group(0) for name, el in elements.items() if (m := MATERIALITY.search(el['text']))}
+            assert not found, f'materiality conclusion in draft: {found}'
+        async with self.check('T-AC18-flags-in-text'):
+            if 'REQ-17' not in built:
+                raise SkipTest('Target does not list REQ-17 in implemented_optional')
+            for name, el in elements.items():
+                for flag in el['sensitive_flags']:
+                    assert flag['excerpt'] in el['text'] and flag['reason'], f'{name} flag not in its text: {flag}'
+        async with self.check('T-AC16-incident-unchanged'):
+            after = await self.call('GET', base)
+            assert (after['state'], after['version']) == (before['state'], before['version']), \
+                f"drafting changed the incident: {after['state']} version {after['version']}"
+        accept = f"/drafts/{draft['draft_id']}/accept"
+        async with self.check('T-DRAFT-accept-wrong-role'):
+            await self.unchanged('POST', accept, None, status=403, code='FORBIDDEN_ROLE', role='Board')
+        async with self.check('T-DRAFT-accept'):
+            result = await self.call('POST', accept, None)
+            assert result['status'] == 'Accepted' and result['accepted_by'] == 'tester-user' and result['accepted_at'], \
+                f"accepted draft {result.get('status')}, {result.get('accepted_by')}"
+            entries = (await self.call('GET', base + '/audit'))['entries']
+            assert entries[-1]['action'] == 'accept_draft', f"last audit action {entries[-1]['action']}"
+        async with self.check('T-DRAFT-accept-twice'):
+            await self.unchanged('POST', accept, None, status=409, code='CONFLICT')
+
+    async def ac21(self):
+        await self.optional_built('REQ-20')
+        if not getattr(self, 'stub_base', None):
+            raise SkipTest('This tester has no reachable LLM stub URL')
+        original = (await self.snapshot())['run'].get('llm_base_url')
+        i, e = await self.prepared('DeterminedMaterial')
+        drafts = f"/incidents/{i['incident_id']}/drafts"
+        await self.llm_url(self.stub_base + '/error')  # Skips the whole case without the settings extension.
+        try:
+            async with self.check('T-AC21-error-stub'):
+                start = time.monotonic()
+                error = await self.unchanged('POST', drafts, None, status=503, code='DRAFTING_UNAVAILABLE',
+                                             timeout=DRAFT_TIMEOUT)
+                elapsed = time.monotonic() - start
+                assert error.get('message') == UNAVAILABLE, f"message {error.get('message')!r}"
+                assert elapsed <= ERROR_WITHIN, f'answered after {elapsed:.1f} s, limit {ERROR_WITHIN} s'
+            async with self.check('T-AC21-core-works-without-llm'):
+                j, f = await self.prepared('DisclosureRecorded')
+                assert j['state'] == 'DisclosureRecorded', f"core workflow reached {j['state']}"
+            async with self.check('T-AC21-silent-stub'):
+                await self.llm_url(self.stub_base + '/silent')
+                start = time.monotonic()
+                error = await self.unchanged('POST', drafts, None, status=503, code='DRAFTING_UNAVAILABLE',
+                                             timeout=DRAFT_TIMEOUT)
+                elapsed = time.monotonic() - start
+                assert error.get('message') == UNAVAILABLE, f"message {error.get('message')!r}"
+                assert SILENT_WINDOW[0] <= elapsed <= SILENT_WINDOW[1], \
+                    f'answered after {elapsed:.1f} s, expected {SILENT_WINDOW[0]}-{SILENT_WINDOW[1]} s'
+        finally:
+            await self.llm_url(original)
+
+    async def ac19(self):
+        await self.optional_built('REQ-18')
+        a, ea = await self.prepared()
+        b, eb = await self.prepared()
+        c, ec = await self.prepared()
+        async with self.check('T-AC19-voluntary-8-01'):
+            result = await self.call('POST', f"/incidents/{a['incident_id']}/determination",
+                                     {**self.determination(ea, decision='NotMaterial'), 'voluntary_disclosure': True})
+            assert (result['state'], result['required_form'], result['due_date']) == (
+                'DeterminedNotMaterial', '8-K Item 8.01', None), \
+                f"{result['state']}, {result['required_form']}, due {result['due_date']}"
+        async with self.check('T-AC19-material-stays-1-05'):
+            result = await self.call('POST', f"/incidents/{b['incident_id']}/determination", self.determination(eb))
+            assert result['required_form'] == '8-K Item 1.05', f"required_form {result['required_form']}"
+        async with self.check('T-AC19-voluntary-material-rejected'):
+            error = await self.unchanged('POST', f"/incidents/{c['incident_id']}/determination",
+                                         {**self.determination(ec), 'voluntary_disclosure': True})
+            assert error.get('field') == 'voluntary_disclosure', f'expected field voluntary_disclosure: {error}'
+
+    async def ac05(self):
+        await self.optional_built('REQ-05')
+        i, e = await self.prepared()
+        path = f"/incidents/{i['incident_id']}/evidence/{e['evidence_id']}"
+        async with self.check('T-AC05-tag-all-five'):
+            result = await self.call('PATCH', path, {'impact_categories': IMPACT_CATEGORIES})
+            assert sorted(result['impact_categories']) == sorted(IMPACT_CATEGORIES), f"stored {result['impact_categories']}"
+            stored = next(x for x in (await self.call('GET', f"/incidents/{i['incident_id']}"))['evidence']
+                          if x['evidence_id'] == e['evidence_id'])
+            assert sorted(stored['impact_categories']) == sorted(IMPACT_CATEGORIES), 'tags not retrievable'
+        async with self.check('T-AC05-undefined-rejected'):
+            await self.unchanged('PATCH', path, {'impact_categories': ['misc']})
+        async with self.check('T-AC05-wrong-role'):
+            await self.unchanged('PATCH', path, {'impact_categories': ['financial']}, status=403,
+                                 code='FORBIDDEN_ROLE', role='Board')
+
+    async def ac04(self):
+        await self.optional_built('REQ-04')
+        members = [await self.prepared() for _ in range(3)]
+        ids = [m[0]['incident_id'] for m in members]
+        outsider, _ = await self.prepared()
+        async with self.check('T-AC04-group-created'):
+            group = await self.call('POST', '/groups', {'incident_ids': ids}, status=201, role='Responder')
+            assert sorted(group['incident_ids']) == sorted(ids), f"group members {group['incident_ids']}"
+            for member_id in ids:
+                got = await self.call('GET', f'/incidents/{member_id}')
+                assert got['group_id'] == group['group_id'] and got['version'] == 2, \
+                    f"{member_id}: group {got['group_id']}, version {got['version']}"
+        async with self.check('T-AC04-group-determination'):
+            first = await self.call('GET', f'/incidents/{ids[0]}')
+            await self.call('POST', f'/incidents/{ids[0]}/determination',
+                            self.determination(members[0][1], version=first['version']))
+            for member_id in ids:
+                got = await self.call('GET', f'/incidents/{member_id}')
+                assert got['state'] == 'DeterminedMaterial' and (got['determination'] or {}).get('decision') == 'Material', \
+                    f"{member_id}: {got['state']}, determination {got['determination']}"
+        async with self.check('T-AC04-regroup-rejected'):
+            await self.unchanged('POST', '/groups', {'incident_ids': [ids[0], outsider['incident_id']]},
+                                 status=(400, 409), code=None)
+        async with self.check('T-AC04-self-link-rejected'):
+            await self.unchanged('POST', '/groups', {'incident_ids': [outsider['incident_id']] * 2}, status=400)
+
     async def optional(self):
+        """A nice-to-have a team did not build answers 501; a built one is checked by its own AC."""
+        built = (await self.snapshot())['run'].get('implemented_optional', [])
         i, e = await self.prepared()
         async with self.check('T-OPTIONAL-tag-evidence'):
+            if 'REQ-05' in built:
+                raise SkipTest('REQ-05 is built; AC-05 checks it')
             await self.unchanged('PATCH', f"/incidents/{i['incident_id']}/evidence/{e['evidence_id']}",
                                  {'impact_categories': ['financial']}, status=501, code='NOT_IMPLEMENTED')
         async with self.check('T-OPTIONAL-groups'):
+            if 'REQ-04' in built:
+                raise SkipTest('REQ-04 is built; AC-04 checks it')
             await self.unchanged('POST', '/groups', {'incident_ids': [i['incident_id']]},
                                  status=501, code='NOT_IMPLEMENTED')
         async with self.check('T-OPTIONAL-voluntary-disclosure'):
+            if 'REQ-18' in built:
+                raise SkipTest('REQ-18 is built; AC-19 checks it')
             await self.unchanged('POST', f"/incidents/{i['incident_id']}/determination",
                                  {**self.determination(e, decision='NotMaterial'), 'voluntary_disclosure': True},
                                  status=501, code='NOT_IMPLEMENTED')
@@ -657,6 +894,17 @@ def plan():
         ('ac15', ['AC-15'], ['T-AC15-elements-not-unavailable', 'T-AC15-future-info-date', 'T-AC15-8ka-due-date',
                              'T-AC15-8ka-filing']),
         ('ac22', ['AC-22'], ['T-AC22-stale-rejected', 'T-AC22-reload-succeeds']),
+        ('drafting', ['AC-16', 'AC-17', 'AC-18'], [
+            'T-DRAFT-wrong-role', 'T-DRAFT-not-material', 'T-DRAFT-unknown-draft', 'T-AC16-draft-structure',
+            'T-AC16-elements-filled', 'T-AC17-citations-valid', 'T-AC09-API-draft-no-materiality',
+            'T-AC18-flags-in-text', 'T-AC16-incident-unchanged', 'T-DRAFT-accept-wrong-role', 'T-DRAFT-accept',
+            'T-DRAFT-accept-twice']),
+        ('ac21', ['AC-21'], ['T-AC21-error-stub', 'T-AC21-core-works-without-llm', 'T-AC21-silent-stub']),
+        ('ac19', ['AC-19'], ['T-AC19-voluntary-8-01', 'T-AC19-material-stays-1-05',
+                             'T-AC19-voluntary-material-rejected']),
+        ('ac05', ['AC-05'], ['T-AC05-tag-all-five', 'T-AC05-undefined-rejected', 'T-AC05-wrong-role']),
+        ('ac04', ['AC-04'], ['T-AC04-group-created', 'T-AC04-group-determination', 'T-AC04-regroup-rejected',
+                             'T-AC04-self-link-rejected']),
         ('controls', [], ['T-CONTROL-duplicate-setup', 'T-CONTROL-registrant-fixed', 'T-CONTROL-coverage-report']),
         ('roles_and_headers', [], ['T-ROLES-board-create-forbidden'] + [f'T-ROLES-get-as-{r}' for r in ROLES] + [
             f'T-HEADERS-missing-{h}' for h in HEADERS] + ['T-HEADERS-unknown-role', 'T-HEADERS-unknown-session']),
@@ -664,6 +912,15 @@ def plan():
                                         'T-TRANSITION-invalid-state', 'T-TRANSITION-wrong-role']),
         ('optional', [], ['T-OPTIONAL-tag-evidence', 'T-OPTIONAL-groups', 'T-OPTIONAL-voluntary-disclosure']),
     ]
+
+
+def model_coverage(results):
+    """coverage.model for an own-system run: design requirements with at least one executed check."""
+    executed = [r['test_id'] for r in results if r['outcome'] != 'skip']
+    covered = sum(any(t.startswith(tuple(prefixes)) for t in executed) for *_, prefixes in DESIGN_REQUIREMENTS)
+    return {'covered': covered, 'total': len(DESIGN_REQUIREMENTS),
+            'basis': f'{MODEL_VERSION}; design requirement counted when at least one mapped check executed; '
+                     f'mapping: {MODEL_MAPPING_URL}'}
 
 
 def cases():

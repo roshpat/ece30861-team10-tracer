@@ -82,11 +82,17 @@ class Store:
 
     @staticmethod
     def snapshot(db, sid):
+        incidents = [json.loads(r['data']) for r in db.execute(
+            'SELECT data FROM incidents WHERE run_id=? ORDER BY id', (sid,))]
+        # Groups are derived from members' group_id, so they never drift from the incidents.
+        groups = {}
+        for incident in incidents:
+            if incident.get('group_id'):
+                groups.setdefault(incident['group_id'], []).append(incident['incident_id'])
         return {
             'run': Store.run(db, sid),
-            'incidents': [json.loads(r['data']) for r in db.execute(
-                'SELECT data FROM incidents WHERE run_id=? ORDER BY id', (sid,))],
-            'groups': [],
+            'incidents': incidents,
+            'groups': [{'group_id': g, 'incident_ids': ids} for g, ids in sorted(groups.items())],
             'audit': [json.loads(r['data']) for r in db.execute(
                 'SELECT data FROM audit WHERE run_id=? ORDER BY seq', (sid,))],
         }
