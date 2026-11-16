@@ -7,6 +7,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import in_app
 from tracer.app import create_app
 from tracer.store import Store
 
@@ -20,12 +21,14 @@ def test_postgres_suite_permissions_and_persistence():
     def factory(target):
         return httpx.AsyncClient(transport=httpx.ASGITransport(app=box['app']),
                                  base_url=target.rstrip('/') + '/', timeout=10)
-    box['app'] = create_app(URL, client_factory=factory)
+    box['app'] = create_app(URL, client_factory=factory, llm_client_factory=in_app(box))
     with TestClient(box['app']) as client:
         sid = client.post('/tester/test/setup', json={'target_url': 'http://testserver/system'}).json()['session_id']
         result = client.post('/tester/test/run', json={'session_id': sid})
         assert result.status_code == 200, result.text
-        assert all(r['outcome'] == 'pass' for r in result.json()['results']), result.text
+        # Every nice-to-have is built, so only the "answers 501 when not built" checks skip.
+        assert all(r['outcome'] == ('skip' if r['test_id'].startswith('T-OPTIONAL-') else 'pass')
+                   for r in result.json()['results']), result.text
         assert client.get('/tester/test/report', params={'session_id': sid}).json() == result.json()
     other = Store(URL)
     with other.transaction() as db:

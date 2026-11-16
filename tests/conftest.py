@@ -2,7 +2,25 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+import tracer.llm
+import tracer.suite
 from tracer.app import create_app
+
+STUB = 'http://testserver/tester/llm-stub'
+
+
+@pytest.fixture(autouse=True)
+def offline_llm(monkeypatch):
+    """Draft through the tester's own stub, never Gemini, with AC-21 limits scaled to seconds."""
+    monkeypatch.setenv('TRACER_LLM_BASE_URL', STUB + '/cite')
+    monkeypatch.setenv('TRACER_STUB_SILENCE_SECONDS', '3')
+    monkeypatch.setattr(tracer.llm, 'LLM_TIMEOUT_SECONDS', 1)
+    monkeypatch.setattr(tracer.suite, 'SILENT_WINDOW', (0.8, 2.5))
+
+
+def in_app(box):
+    """LLM calls go to the app under test in-process, so no request leaves the machine."""
+    return lambda: httpx.AsyncClient(transport=httpx.ASGITransport(app=box['app']), timeout=10)
 
 
 @pytest.fixture
@@ -11,7 +29,7 @@ def app(tmp_path):
     def factory(target):
         return httpx.AsyncClient(transport=httpx.ASGITransport(app=box['app']),
                                  base_url=target.rstrip('/') + '/', timeout=10)
-    box['app'] = create_app(tmp_path / 'tracer.sqlite3', client_factory=factory)
+    box['app'] = create_app(tmp_path / 'tracer.sqlite3', client_factory=factory, llm_client_factory=in_app(box))
     return box['app']
 
 
