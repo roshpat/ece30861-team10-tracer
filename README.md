@@ -79,8 +79,8 @@ the run request.
 
 - LLM-drafted Form 8-K Item 1.05 / 6-K disclosures (REQ-15) for material incidents,
   accepted by a Disclosure Approver. Every statement cites evidence of the incident;
-  an element without a valid citation is exactly `Not yet determined` (REQ-16). The
-  impact element needs evidence tagged with an impact category. Statements that state
+  an element without a valid citation is exactly `Not yet determined` (REQ-16). Impact
+  may cite any evidence of the incident; impact-category tags are context for the model. Statements that state
   or recommend a materiality conclusion are removed (REQ-08).
 - Sensitive technical detail (IP addresses, hostnames, CVEs, unpatched systems,
   firewall rules, ports) is flagged per draft element (REQ-17).

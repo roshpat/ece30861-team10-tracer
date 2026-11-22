@@ -42,10 +42,9 @@ def test_draft_has_four_cited_elements_and_leaves_incident_unchanged(client):
     d = response.json()
     validate('Draft', d)
     assert d['form_type'] == '8-K Item 1.05' and d['advisory'] is True and d['status'] == 'Proposed'
-    for name in ('nature', 'scope', 'timing'):
+    # Impact cites incident evidence like the other elements; no impact-category tag is needed.
+    for name in ('nature', 'scope', 'timing', 'impact'):
         assert d['elements'][name]['citations'] == [e['evidence_id']]
-    # The impact element needs evidence tagged with an impact category; this incident has none.
-    assert d['elements']['impact'] == {'text': 'Not yet determined', 'citations': [], 'sensitive_flags': []}
     after = client.get(f"/system/incidents/{i['incident_id']}", headers=headers()).json()
     assert (after['state'], after['version']) == (before['state'], before['version'])
 

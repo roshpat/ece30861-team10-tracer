@@ -706,6 +706,16 @@ class Suite:
         await self.call('POST', base + '/determination', self.determination(evidence[0], version=i['version']))
         before = await self.call('GET', base)
         draft = await self.call('POST', base + '/drafts', None, status=(201, 503), timeout=DRAFT_TIMEOUT)
+        if draft.get('error') == 'DRAFTING_UNAVAILABLE' and getattr(self, 'stub_base', None):
+            # The target's own LLM is unreachable (a team may default llm_base_url to a placeholder),
+            # so retry once with this tester's citing stub and then restore the target's setting.
+            original = (await self.snapshot())['run'].get('llm_base_url')
+            await self.llm_url(self.stub_base + '/cite')
+            try:
+                draft = await self.call('POST', base + '/drafts', None, status=(201, 503), timeout=DRAFT_TIMEOUT)
+            finally:
+                if original:
+                    await self.llm_url(original)
         if draft.get('error') == 'DRAFTING_UNAVAILABLE':
             raise SkipTest("Target's LLM was unavailable (503), so draft content could not be checked")
         elements = draft.get('elements', {})

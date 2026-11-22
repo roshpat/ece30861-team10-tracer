@@ -142,6 +142,6 @@ def element(raw, valid_ids):
 async def draft_elements(incident, form_type, base_url, client_factory=None):
     data = parse(await complete(base_url, prompt(incident, form_type), client_factory))
     valid_ids = {e['evidence_id'] for e in incident['evidence']}
-    # Impact needs evidence a human tagged with an impact category (REQ-05); without it, no claim.
-    impact_ids = {e['evidence_id'] for e in incident['evidence'] if e.get('impact_categories')}
-    return {name: element(data.get(name), impact_ids if name == 'impact' else valid_ids) for name in ELEMENTS}
+    # Every element, impact included, may cite any evidence of this incident (REQ-16, AC-17 as
+    # agreed with Team 7). Impact-category tags (REQ-05) are passed to the model as context only.
+    return {name: element(data.get(name), valid_ids) for name in ELEMENTS}
