@@ -33,6 +33,9 @@ def test_full_black_box_suite_and_report_lifecycle(client):
     assert response.status_code == 200, response.text
     report = response.json()
     validate_report(report)
+    system_code = client.get('/system/test/report', params={'session_id':sid}).json()['coverage']['code']
+    assert 0 < system_code['covered'] <= system_code['total']
+    assert report['coverage']['code'] == system_code
     # Our system builds every nice-to-have, so the "answers 501 when not built" checks skip.
     assert all(r['outcome'] == ('skip' if r['test_id'].startswith('T-OPTIONAL-') else 'pass')
                for r in report['results']), [r for r in report['results'] if r['outcome'] != 'pass']

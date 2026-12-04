@@ -13,7 +13,6 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from .suite import COMPONENTS, SYSTEM_ACS, Suite, TargetError, cases, model_coverage, outcome, plan
-from .system import COVERAGE
 from .validation import APIError, decode, fail
 
 logger = logging.getLogger(__name__)
@@ -56,7 +55,7 @@ def validate_sid(data):
 
 def empty_report(sid, target):
     return {'session_id': sid, 'target_url': target, 'results': [], 'coverage': {
-        'code': dict(COVERAGE),
+        'code': {'covered': None, 'total': None, 'basis': 'Source lines; target measurement not yet retrieved'},
         'component': {'covered': 0, 'total': len(COMPONENTS), 'basis': 'Phase 5 pod components: ' + ', '.join(COMPONENTS)},
         'system': {'covered': 0, 'total': len(SYSTEM_ACS),
                    'basis': 'Pod acceptance criteria AC-01 to AC-23; at least one planned check executed per AC; '

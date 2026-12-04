@@ -3,9 +3,11 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator, FormatChecker
 
 from conftest import create, headers, prepared, setup
+from tracer.app import create_app
 from tracer.validation import ROOT, validate
 
 
@@ -46,9 +48,41 @@ def test_setup_coverage_and_duplicate_no_change(client):
     assert snap(client) == before
     response = client.get('/system/test/report?session_id=test-session')
     assert response.status_code == 200
-    assert response.json()['coverage']['code']['covered'] is None
+    code = response.json()['coverage']['code']
+    assert code['covered'] == 0 < code['total']
     assert client.get('/system/test/report').status_code == 400
     assert client.get('/system/test/report?session_id=unknown').status_code == 404
+
+
+def test_coverage_persists_and_deduplicates_across_system_instances(client, app):
+    def code(c, sid):
+        return c.get('/system/test/report', params={'session_id': sid}).json()['coverage']['code']
+
+    setup(client, 'a')
+    setup(client, 'b')
+    incident = create(client, 'a')
+    path = '/system/incidents/' + incident['incident_id']
+    with TestClient(create_app(app.state.store.path)) as other:
+        before = code(other, 'a')
+        assert before['covered'] > 0
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            detail = pool.submit(client.get, path, headers=headers('a'))
+            audit = pool.submit(other.get, path + '/audit', headers=headers('a'))
+            assert detail.result().status_code == audit.result().status_code == 200
+        expected = code(other, 'a')
+        assert expected['covered'] > before['covered']
+        assert client.get(path, headers=headers('a')).status_code == 200
+        assert other.get(path + '/audit', headers=headers('a')).status_code == 200
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            responses = pool.map(lambda c: c.get(path, headers=headers('a')), [client, other] * 4)
+            assert all(response.status_code == 200 for response in responses)
+        settings = other.patch('/system/test/sessions/a/settings', json={'at_risk_threshold_days': 10})
+        assert settings.status_code == 200
+        assert '_source_line_hits' not in settings.json()
+        assert '_source_line_hits' not in snap(client, 'a')['run']
+        app.state.store.merge_coverage('b', 'other-revision', {'system.py:1'})
+        assert code(other, 'a') == expected
+        assert code(other, 'b')['covered'] == 0
 
 
 @pytest.mark.parametrize('payload', [{}, {'session_id': ''}, {'session_id': 's', 'setup': None},

@@ -5,6 +5,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 
+_COVERAGE_KEY = '_source_line_hits'
+
+
 class Store:
     def __init__(self, path):
         self.path = str(path)
@@ -66,9 +69,43 @@ class Store:
             db.execute('SELECT id FROM runs LIMIT 1').fetchone()
 
     @staticmethod
-    def run(db, sid):
+    def _run_data(db, sid):
         row = db.execute('SELECT data FROM runs WHERE id=?', (sid,)).fetchone()
         return json.loads(row['data']) if row else None
+
+    @staticmethod
+    def run(db, sid):
+        run = Store._run_data(db, sid)
+        if run is not None:
+            run.pop(_COVERAGE_KEY, None)
+        return run
+
+    @staticmethod
+    def update_run_settings(db, sid, settings):
+        run = Store._run_data(db, sid)
+        run.update(settings)
+        db.execute('UPDATE runs SET data=? WHERE id=?', (json.dumps(run), sid))
+        run.pop(_COVERAGE_KEY, None)
+        return run
+
+    @staticmethod
+    def coverage_lines(db, sid, revision):
+        run = Store._run_data(db, sid)
+        if run is None:
+            return None
+        return run.get(_COVERAGE_KEY, {}).get(revision, [])
+
+    def merge_coverage(self, sid, revision, hits):
+        # The transaction lock serializes this read/union/write across instances.
+        with self.transaction() as db:
+            run = self._run_data(db, sid)
+            if run is None:
+                return
+            revisions = run.setdefault(_COVERAGE_KEY, {})
+            previous = set(revisions.get(revision, []))
+            if not hits.issubset(previous):
+                revisions[revision] = sorted(previous | hits)
+                db.execute('UPDATE runs SET data=? WHERE id=?', (json.dumps(run), sid))
 
     @staticmethod
     def incident(db, sid, iid):

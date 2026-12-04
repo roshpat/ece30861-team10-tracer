@@ -30,6 +30,10 @@ def test_postgres_suite_permissions_and_persistence():
         assert all(r['outcome'] == ('skip' if r['test_id'].startswith('T-OPTIONAL-') else 'pass')
                    for r in result.json()['results']), result.text
         assert client.get('/tester/test/report', params={'session_id': sid}).json() == result.json()
+    with TestClient(create_app(URL)) as other_client:
+        code = other_client.get('/system/test/report', params={'session_id': sid}).json()['coverage']['code']
+        assert 0 < code['covered'] <= code['total']
+        assert code == result.json()['coverage']['code']
     other = Store(URL)
     with other.transaction() as db:
         original = db.execute('SELECT report FROM tester_sessions WHERE id=?', (sid,)).fetchone()['report']

@@ -1,6 +1,7 @@
 """Phase 5 project behavior. Test controls follow the class session interface."""
 import copy
 import json
+import logging
 import os
 import re
 import uuid
@@ -11,6 +12,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from .businessdays import add_business_days, business_days_left
+from .line_coverage import coverage, request_hits
 from .llm import GEMINI_BASE_URL, UNAVAILABLE, DraftingUnavailable, draft_elements
 from .store import Store
 from .validation import APIError, ORIGINAL, day, decode, fail, timestamp, utcnow, validate
@@ -18,8 +20,7 @@ from .validation import APIError, ORIGINAL, day, decode, fail, timestamp, utcnow
 ALL = {'Responder', 'DisclosureApprover', 'Board'}
 WRITERS = {'Responder', 'DisclosureApprover'}
 APPROVER = {'DisclosureApprover'}
-COVERAGE = {'covered': None, 'total': None,
-            'basis': 'Source lines for this session; per-session target instrumentation unavailable'}
+logger = logging.getLogger(__name__)
 ALLOWED = {('DeterminedMaterial', 'DisclosureDelayed'), ('DisclosureDelayed', 'DeterminedMaterial'),
            ('DeterminedNotMaterial', 'Closed'), ('DisclosureRecorded', 'AmendmentPending'),
            ('DisclosureRecorded', 'Closed')}
@@ -159,9 +160,10 @@ def build_system(store, llm_client_factory=None):
         if not sid.strip():
             fail('session_id', 'session_id query parameter is required')
         with store.transaction() as db:
-            if not Store.run(db, sid):
+            hits = Store.coverage_lines(db, sid, coverage.revision)
+            if hits is None:
                 raise APIError(404, 'NOT_FOUND', 'Unknown test session')
-        return {'session_id': sid, 'coverage': {'code': COVERAGE}}
+        return {'session_id': sid, 'coverage': {'code': coverage.measure(hits)}}
 
     @app.get('/test/report/{run_id}')
     async def snapshot(run_id: str):
@@ -187,9 +189,7 @@ def build_system(store, llm_client_factory=None):
             validate('TestRunRequest', data)
             if 'test_now' in data:
                 timestamp(data['test_now'], 'test_now')
-            run.update(data)
-            db.execute('UPDATE runs SET data=? WHERE id=?', (json.dumps(run), session_id))
-            return run
+            return Store.update_run_settings(db, session_id, data)
 
     async def create_draft(request, iid):
         # The LLM call runs between two short transactions: holding the global write lock for
@@ -425,11 +425,28 @@ def build_system(store, llm_client_factory=None):
                 return JSONResponse(present(incident, run), status_code=201)
             raise APIError(404, 'NOT_FOUND', 'Unknown operation')
 
+    async def measured_project(request: Request):
+        sid = request.headers.get('X-Test-Run')
+        if not sid or not sid.strip():
+            return await project(request)
+        hits = set()
+        token = request_hits.set(hits)
+        try:
+            return await project(request)
+        finally:
+            request_hits.reset(token)
+            if hits:
+                try:
+                    store.merge_coverage(sid, coverage.revision, hits)
+                except Exception:
+                    # Measurement failures must not change a committed project response.
+                    logger.exception('Could not persist System source-line coverage')
+
     for path, entry in ORIGINAL['paths'].items():
         if path.startswith('/test/'):
             continue
         methods = [m.upper() for m in entry if m in {'get', 'post', 'put', 'patch', 'delete'}]
-        app.add_api_route(path, project, methods=methods, name=path)
+        app.add_api_route(path, measured_project, methods=methods, name=path)
     spec_path = __import__('pathlib').Path(__file__).resolve().parents[1] / 'contracts/system-openapi.json'
     app.openapi = lambda: json.loads(spec_path.read_text())
     return app
