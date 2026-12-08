@@ -5,10 +5,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
+from conftest import in_app
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator, FormatChecker
 
-from conftest import in_app
 from tracer.app import create_app
 from tracer.suite import COMPONENTS, DESIGN_REQUIREMENTS, SYSTEM_ACS, Suite, cases
 from tracer.validation import ROOT
@@ -80,8 +80,9 @@ class OffsetUtcWithoutSettings(httpx.AsyncBaseTransport):
 
 def test_suite_passes_target_with_offset_utc_and_no_settings_patch(tmp_path):
     box = {}
-    factory = lambda target: httpx.AsyncClient(transport=OffsetUtcWithoutSettings(box['app']),
-                                               base_url=target.rstrip('/') + '/', timeout=10)
+    def factory(target):
+        return httpx.AsyncClient(transport=OffsetUtcWithoutSettings(box['app']),
+                                 base_url=target.rstrip('/') + '/', timeout=10)
     box['app'] = create_app(tmp_path / 'offset.sqlite3', client_factory=factory, llm_client_factory=in_app(box))
     with TestClient(box['app']) as c:
         sid = c.post('/tester/test/setup', json={'target_url':'http://testserver/system'}).json()['session_id']
@@ -99,7 +100,8 @@ def test_suite_passes_target_with_offset_utc_and_no_settings_patch(tmp_path):
 
 
 def mock_app(tmp_path, handler, suite_factory=Suite):
-    factory = lambda target: httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url=target.rstrip('/') + '/')
+    def factory(target):
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url=target.rstrip('/') + '/')
     return create_app(tmp_path / 'mock.sqlite3', client_factory=factory, suite_factory=suite_factory)
 
 
@@ -241,7 +243,8 @@ def test_failed_check_does_not_hide_later_checks(tmp_path):
     (409, {'error': 'CONFLICT'}, {'message': 'System setup failed with HTTP 409', 'source': 'system'}),
     (500, None, {'message': 'System setup failed with HTTP 500', 'source': 'system'})])
 def test_setup_keeps_system_status_when_error_body_is_incomplete(tmp_path, status, body, expected):
-    handler = lambda r: httpx.Response(status, json=body) if body is not None else httpx.Response(status, text='oops')
+    def handler(request):
+        return httpx.Response(status, json=body) if body is not None else httpx.Response(status, text='oops')
     app = mock_app(tmp_path, handler)
     with TestClient(app) as client:
         response = client.post('/tester/test/setup', json={'target_url': 'https://team-b.example.edu/system'})
@@ -294,3 +297,33 @@ def test_ac_counts_only_when_its_own_checks_ran(tmp_path):
     assert outcomes['T-DRAFT-wrong-role'] == 'pass' and outcomes['T-AC16-draft-structure'] == 'skip'
     # AC-16/17/18 were not evaluated, even though another check of the same case ran.
     assert report['coverage']['system']['covered'] == len(SYSTEM_ACS) - 3
+
+
+# Static analysis (bandit B101) flags the suite's asserts: they are its pass/fail checks, so the
+# suite must never run with them stripped by `python -O`.
+
+def test_optimized_python_disables_the_suite_assertion_flag():
+    import subprocess
+    import sys
+    from pathlib import Path
+    code = 'import tracer.suite as s; print(s.ASSERTIONS_ENABLED)'
+    root = Path(__file__).resolve().parents[1]
+    for flags, expected in (([], 'True'), (['-O'], 'False')):
+        out = subprocess.run([sys.executable, *flags, '-c', code], cwd=root, capture_output=True, text=True, check=True)
+        assert out.stdout.strip() == expected, (flags, out.stdout, out.stderr)
+
+
+def test_suite_refuses_to_run_without_assertions(tmp_path, monkeypatch):
+    import tracer.suite
+    monkeypatch.setattr(tracer.suite, 'ASSERTIONS_ENABLED', False)
+    with pytest.raises(RuntimeError, match='without -O'):
+        Suite(None, 'session')
+    app = mock_app(tmp_path, happy_setup)
+    with TestClient(app) as c:
+        sid = c.post('/tester/test/setup', json={'target_url':'https://team-b.example.edu/system'}).json()['session_id']
+        response = c.post('/tester/test/run', json={'session_id':sid})
+        assert response.status_code == 500 and response.json()['source'] == 'tester'
+        report = c.get('/tester/test/report', params={'session_id':sid}).json()
+        validate_report(report)
+        # Nothing ran, so nothing may be reported as a pass.
+        assert report['results'] and all(r['outcome'] == 'skip' for r in report['results'])
