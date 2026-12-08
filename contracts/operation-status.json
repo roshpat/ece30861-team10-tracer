@@ -3,13 +3,13 @@
     "method": "POST",
     "path": "/test/setup",
     "requirements": [],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "GET",
     "path": "/test/report/{run_id}",
     "requirements": [],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "POST",
@@ -19,7 +19,7 @@
       "REQ-19",
       "REQ-22"
     ],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "GET",
@@ -30,7 +30,7 @@
       "REQ-12",
       "REQ-14"
     ],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "PUT",
@@ -38,7 +38,7 @@
     "requirements": [
       "REQ-22"
     ],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "DELETE",
@@ -46,7 +46,7 @@
     "requirements": [
       "REQ-22"
     ],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "POST",
@@ -57,7 +57,7 @@
       "REQ-19",
       "REQ-22"
     ],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "PATCH",
@@ -65,7 +65,7 @@
     "requirements": [
       "REQ-05"
     ],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "DELETE",
@@ -73,7 +73,7 @@
     "requirements": [
       "REQ-22"
     ],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "POST",
@@ -87,7 +87,7 @@
       "REQ-19",
       "REQ-22"
     ],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "POST",
@@ -97,7 +97,7 @@
       "REQ-14",
       "REQ-22"
     ],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "POST",
@@ -108,7 +108,7 @@
       "REQ-14",
       "REQ-22"
     ],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "POST",
@@ -120,7 +120,7 @@
       "REQ-17",
       "REQ-20"
     ],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "POST",
@@ -128,7 +128,7 @@
     "requirements": [
       "REQ-22"
     ],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "GET",
@@ -136,7 +136,7 @@
     "requirements": [
       "REQ-22"
     ],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "PUT",
@@ -144,7 +144,7 @@
     "requirements": [
       "REQ-22"
     ],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "PATCH",
@@ -152,7 +152,7 @@
     "requirements": [
       "REQ-22"
     ],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "DELETE",
@@ -160,7 +160,7 @@
     "requirements": [
       "REQ-22"
     ],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "POST",
@@ -168,18 +168,18 @@
     "requirements": [
       "REQ-04"
     ],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "GET",
     "path": "/test/report",
     "requirements": [],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   },
   {
     "method": "PATCH",
     "path": "/test/sessions/{session_id}/settings",
     "requirements": [],
-    "phase5_status": "implemented"
+    "implementation_status": "implemented"
   }
 ]

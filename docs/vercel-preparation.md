@@ -1,8 +1,8 @@
-# PostgreSQL and Vercel preparation (not deployed)
+# PostgreSQL and Vercel operations
 
-The repository is prepared for deployment, but no Vercel project is connected or
-deployed by this change. Finish release review before connecting Git integration:
-Vercel normally builds deployments when connected branches change.
+Team 10 releases Tracer to Vercel manually. Record the commit SHA for each
+release and verify /health and both API entrypoints after deploying. Keep Phase 6
+preview storage separate from the graded Phase 5 deployment.
 
 ## Storage and permissions
 
@@ -60,10 +60,9 @@ locally, point `TRACER_TEST_DATABASE_URL` at a disposable, initialized database:
 python -m pytest tests/test_postgres.py -q
 ```
 
-## Vercel settings to apply later
+## Vercel configuration
 
-- Import the repository only after release review; repository root
-  is the project root (the local `tracer-phase3` directory).
+- Use the repository root as the Vercel project root.
 - FastAPI entrypoint: `server.py`, exposing `/system`, `/tester`, and `/health`.
 - Python 3.12; dependencies come from `requirements.txt`.
 - Set `DATABASE_URL` to the restricted app connection. Never set
@@ -71,7 +70,8 @@ python -m pytest tests/test_postgres.py -q
 - Enable Fluid Compute and confirm the project accepts the configured 300-second
   function duration. Suite timeout defaults to 240 seconds. Update any existing TRACER_SUITE_TIMEOUT_SECONDS override and redeploy; keep the suite budget below the platform duration limit.
 - Set `TRACER_APPROVED_TARGETS` to the authorized system URLs before
-  exposing the tester. Project calls use 10-second timeouts without retries.
+  exposing the tester. The default project request timeout is 10 seconds. Draft checks allow
+  75 seconds to observe the System response after its 60-second LLM deadline.
 - Make testing endpoints reachable without an interactive Vercel login.
 - Verify health, both OpenAPI/docs endpoints, and both testing directions.
   Restart/redeploy between setup and run/report to verify persistence.

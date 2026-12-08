@@ -56,7 +56,7 @@ def validate_sid(data):
 def empty_report(sid, target):
     return {'session_id': sid, 'target_url': target, 'results': [], 'coverage': {
         'code': {'covered': None, 'total': None, 'basis': 'Source lines; target measurement not yet retrieved'},
-        'component': {'covered': 0, 'total': len(COMPONENTS), 'basis': 'Phase 5 pod components: ' + ', '.join(COMPONENTS)},
+        'component': {'covered': 0, 'total': len(COMPONENTS), 'basis': 'Pod components: ' + ', '.join(COMPONENTS)},
         'system': {'covered': 0, 'total': len(SYSTEM_ACS),
                    'basis': 'Pod acceptance criteria AC-01 to AC-23; at least one planned check executed per AC; '
                             'fully skipped ACs not counted; AC-09/23 API portions only; AC-12 dashboard and '
@@ -111,7 +111,7 @@ def validate_code_coverage(value):
 
 
 def build_tester(store, client_factory=None, suite_factory=Suite):
-    app = FastAPI(title='Tracer Phase 5 Tester')
+    app = FastAPI(title='Tracer Phase 6 Tester')
     app.state.tasks = {}
     timeout = float(os.environ.get('TRACER_PROJECT_TIMEOUT_SECONDS', '10'))
     suite_limit = float(os.environ.get('TRACER_SUITE_TIMEOUT_SECONDS', '240'))

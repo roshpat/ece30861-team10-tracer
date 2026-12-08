@@ -30,7 +30,7 @@ def test_service_base_metadata_without_redirect_or_session(client, app, service)
     assert response.headers['content-type'].startswith('application/json')
     assert response.json() == {
         'service': getattr(app.state, service).title,
-        'version': '1.3.0-phase5', 'status': 'ok',
+        'version': '1.4.0-phase6', 'status': 'ok',
         'documentation_url': f'http://testserver/{service}/docs',
     }
     assert client.get(response.json()['documentation_url']).status_code == 200

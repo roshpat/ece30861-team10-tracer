@@ -1,8 +1,8 @@
 {
   "openapi": "3.1.1",
   "info": {
-    "title": "Tracer Phase 5 Tester",
-    "version": "1.3.0-phase5",
+    "title": "Tracer Phase 6 Tester",
+    "version": "1.4.0-phase6",
     "description": "Agreed tester interface. One ordered suite per session. Store reports before returning; report lookup never reruns. Setup forwards system errors with original source/status/message. Completed suites return 200 even with failed tests. Aborts return 500 source tester with retrievable partial report. Coverage count relationships and result ID uniqueness are enforced by implementation/tests."
   },
   "servers": [

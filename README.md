@@ -5,7 +5,7 @@ evidence, recording human materiality determinations, computing SEC Form 8-K
 deadlines, recording filings and amendments, drafting the disclosure with an LLM
 (Google Gemini) that cites the evidence, and maintaining an append-only audit trail. A separate tester API runs HTTP checks against a
 compatible system using the agreed API contract.
-test
+
 ## Local development
 
 Requires Python 3.12.
@@ -42,6 +42,7 @@ Deployed services:
 - System documentation: https://tracer-team10.vercel.app/system/docs
 - Tester documentation: https://tracer-team10.vercel.app/tester/docs
 - Dashboard: https://tracer-team10.vercel.app/dashboard
+- Health: https://tracer-team10.vercel.app/health
 
 `GET /system` and `GET /tester` return service name, version, status, and
 documentation URL. Use `/health` to check database readiness.
@@ -57,8 +58,9 @@ python scripts/run_suite.py --tester-url http://127.0.0.1:8000/tester --target-u
 ```
 
 The command saves `test-results/report.json`. Each session runs once. If a run
-response is lost, retrieve its report using the session ID instead of resending
-the run request.
+response is lost, the runner polls for the stored report for the rest of its
+300-second wait budget. Use --wait-seconds to adjust that budget. A later lookup
+uses the same session ID.
 
 ## Supported behavior
 
@@ -129,6 +131,11 @@ When the tester checks our own system (same host, or a URL in `TRACER_OWN_SYSTEM
 its report also includes `coverage.model`: the design requirements in
 [the model coverage mapping](docs/model-coverage.md) that at least one executed check
 evaluated. Cross-team reports omit it, as the class testing interface requires.
+System code coverage counts distinct executable lines exercised by project
+requests in the session on the current source revision. The Tester forwards
+the target measurement. The committed verification/ files record the historical
+Phase 3 run.
+
 Coverage measures exercised behavior; it does not imply that every feature is
 implemented.
 

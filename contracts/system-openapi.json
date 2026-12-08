@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Tracer Phase 5 System",
-    "version": "1.3.0-phase5",
-    "description": "Phase 5 API contract. Test controls use tester-supplied session_id; project identity uses X-Test-Run=session_id. Empty setup uses the fixed 2026-10-05 UTC clock and Domestic registrant; registrant type is fixed per session and the settings PATCH moves the clock or at-risk threshold. Sessions are isolated and persistent. Domestic Material sets 8-K Item 1.05 with due_date = determination_date + 4 business days (weekends and observed U.S. federal holidays excluded; start day not counted); FPI Material sets 6-K with no due_date. Flags are computed from the session clock on every read: at_risk while UnderAssessment longer than at_risk_threshold_days after 00:00 UTC on discovery_date (REQ-09); overdue after due_date and warning at 1 business day or less, only while a filing is outstanding (DeterminedMaterial, DisclosureDelayed, AmendmentPending). Filings move DeterminedMaterial, DisclosureDelayed and AmendmentPending to DisclosureRecorded; form_type must equal required_form and 6-K requires home_disclosure_date. DisclosureRecorded -> AmendmentPending requires info_available_date and elements from the latest filing's unavailable_elements and sets 8-K/A due info_available_date + 4 business days (FPI: 6-K, no due date). Determinations, transitions and filings increment version; imports do not. Stale versions return 409 STALE_VERSION (REQ-21). Only determination from UnderAssessment writes materiality. Drafts (REQ-15/16) are prepared for material incidents in DeterminedMaterial, DisclosureDelayed or AmendmentPending (else 409 NOT_MATERIAL, or INVALID_TRANSITION once filed) by an OpenAI-compatible chat endpoint at the session's llm_base_url (default: Gemini). Every citation is evidence of the incident; an element with no valid citation is exactly \"Not yet determined\"; impact needs evidence tagged with an impact category (REQ-05); statements that state or recommend materiality are removed (REQ-08). Sensitive technical detail is flagged per element (REQ-17). An LLM error answers 503 DRAFTING_UNAVAILABLE \"Drafting unavailable\" at once and silence after 60 s (REQ-20); drafting never changes incident state or version. The tester hosts an LLM stub at /tester/llm-stub/{error|silent|cite}/chat/completions for AC-21. Groups (REQ-04) need at least two ungrouped UnderAssessment incidents (else 409 CONFLICT) and one determination covers every member. Evidence tags (REQ-05) replace an item's impact_categories without changing the version. NotMaterial with voluntary_disclosure sets 8-K Item 8.01 (REQ-18). Error order: identity headers, session lookup, role, incident lookup, body, version, state, state-dependent fields. Replace/delete is a DisclosureApprover-only operation: Responder and Board receive 403 FORBIDDEN_ROLE, the approver receives 405 after the incident lookup; unavailable optional routes return 501 before body validation. Control errors use message/source; project errors use error/message/field. Record timestamps use real UTC. Per-session code coverage is unavailable and returned as null/null with a reason. Snapshot and settings endpoints are contract extensions. A read-only HTML dashboard is served at /dashboard?session_id= outside this API. Identity headers are testing conventions, not production authentication. Incident, evidence, and audit records cannot be hard-deleted through the API."
+    "title": "Tracer Phase 6 System",
+    "version": "1.4.0-phase6",
+    "description": "Phase 6 API implementation. Test controls use tester-supplied session_id; project identity uses X-Test-Run=session_id. Empty setup uses the fixed 2026-10-05 UTC clock and Domestic registrant; registrant type is fixed per session and the settings PATCH moves the clock or at-risk threshold. Sessions are isolated and persistent. Domestic Material sets 8-K Item 1.05 with due_date = determination_date + 4 business days (weekends and observed U.S. federal holidays excluded; start day not counted); FPI Material sets 6-K with no due_date. Flags are computed from the session clock on every read: at_risk while UnderAssessment longer than at_risk_threshold_days after 00:00 UTC on discovery_date (REQ-09); overdue after due_date and warning at 1 business day or less, only while a filing is outstanding (DeterminedMaterial, DisclosureDelayed, AmendmentPending). Filings move DeterminedMaterial, DisclosureDelayed and AmendmentPending to DisclosureRecorded; form_type must equal required_form and 6-K requires home_disclosure_date. DisclosureRecorded -> AmendmentPending requires info_available_date and elements from the latest filing's unavailable_elements and sets 8-K/A due info_available_date + 4 business days (FPI: 6-K, no due date). Determinations, transitions and filings increment version; imports do not. Stale versions return 409 STALE_VERSION (REQ-21). Only determination from UnderAssessment writes materiality. Drafts (REQ-15/16) are prepared for material incidents in DeterminedMaterial, DisclosureDelayed or AmendmentPending (else 409 NOT_MATERIAL, or INVALID_TRANSITION once filed) by an OpenAI-compatible chat endpoint at the session's llm_base_url (default: Gemini). Every citation is evidence of the incident; an element with no valid citation is exactly \"Not yet determined\"; impact may cite any incident evidence and impact-category tags provide optional context (REQ-05); statements that state or recommend materiality are removed (REQ-08). Sensitive technical detail is flagged per element (REQ-17). An LLM error answers 503 DRAFTING_UNAVAILABLE \"Drafting unavailable\" at once and silence after 60 s (REQ-20); drafting never changes incident state or version. The tester hosts an LLM stub at /tester/llm-stub/{error|silent|cite}/chat/completions for AC-21. Groups (REQ-04) need at least two ungrouped UnderAssessment incidents (else 409 CONFLICT) and one determination covers every member. Evidence tags (REQ-05) replace an item's impact_categories without changing the version. NotMaterial with voluntary_disclosure sets 8-K Item 8.01 (REQ-18). Error order: identity headers, session lookup, role, incident lookup, body, version, state, state-dependent fields. Replace/delete is a DisclosureApprover-only operation: Responder and Board receive 403 FORBIDDEN_ROLE, the approver receives 405 after the incident lookup; unavailable optional routes return 501 before body validation. Control errors use message/source; project errors use error/message/field. Record timestamps use real UTC. Code coverage reports distinct executable source lines exercised by the session on the current source revision. Reading coverage does not change the measurement. Snapshot and settings endpoints are contract extensions. A read-only HTML dashboard is served at /dashboard?session_id= outside this API. Identity headers are testing conventions, not production authentication. Incident, evidence, and audit records cannot be hard-deleted through the API."
   },
   "servers": [
     {
@@ -51,16 +51,6 @@
           },
           "400": {
             "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TestControlError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Unknown session",
             "content": {
               "application/json": {
                 "schema": {
@@ -225,7 +215,7 @@
           "REQ-19",
           "REQ-22"
         ],
-        "x-phase5-status": "implemented"
+        "x-implementation-status": "implemented"
       }
     },
     "/incidents/{incident_id}": {
@@ -277,7 +267,7 @@
           "REQ-12",
           "REQ-14"
         ],
-        "x-phase5-status": "implemented"
+        "x-implementation-status": "implemented"
       },
       "put": {
         "tags": [
@@ -302,7 +292,7 @@
         "x-requirements": [
           "REQ-22"
         ],
-        "x-phase5-status": "implemented"
+        "x-implementation-status": "implemented"
       },
       "delete": {
         "tags": [
@@ -327,7 +317,7 @@
         "x-requirements": [
           "REQ-22"
         ],
-        "x-phase5-status": "implemented"
+        "x-implementation-status": "implemented"
       }
     },
     "/incidents/{incident_id}/evidence/import": {
@@ -400,7 +390,7 @@
           "REQ-19",
           "REQ-22"
         ],
-        "x-phase5-status": "implemented"
+        "x-implementation-status": "implemented"
       }
     },
     "/incidents/{incident_id}/evidence/{evidence_id}": {
@@ -470,7 +460,7 @@
         "x-requirements": [
           "REQ-05"
         ],
-        "x-phase5-status": "implemented"
+        "x-implementation-status": "implemented"
       },
       "delete": {
         "tags": [
@@ -495,7 +485,7 @@
         "x-requirements": [
           "REQ-22"
         ],
-        "x-phase5-status": "implemented"
+        "x-implementation-status": "implemented"
       }
     },
     "/incidents/{incident_id}/determination": {
@@ -573,7 +563,7 @@
           "REQ-19",
           "REQ-22"
         ],
-        "x-phase5-status": "implemented"
+        "x-implementation-status": "implemented"
       }
     },
     "/incidents/{incident_id}/transitions": {
@@ -637,7 +627,7 @@
           "REQ-14",
           "REQ-22"
         ],
-        "x-phase5-status": "implemented"
+        "x-implementation-status": "implemented"
       }
     },
     "/incidents/{incident_id}/filings": {
@@ -702,7 +692,7 @@
           "REQ-14",
           "REQ-22"
         ],
-        "x-phase5-status": "implemented"
+        "x-implementation-status": "implemented"
       }
     },
     "/incidents/{incident_id}/drafts": {
@@ -768,7 +758,7 @@
           "REQ-17",
           "REQ-20"
         ],
-        "x-phase5-status": "implemented"
+        "x-implementation-status": "implemented"
       }
     },
     "/drafts/{draft_id}/accept": {
@@ -825,7 +815,7 @@
         "x-requirements": [
           "REQ-22"
         ],
-        "x-phase5-status": "implemented"
+        "x-implementation-status": "implemented"
       }
     },
     "/incidents/{incident_id}/audit": {
@@ -885,7 +875,7 @@
         "x-requirements": [
           "REQ-22"
         ],
-        "x-phase5-status": "implemented"
+        "x-implementation-status": "implemented"
       },
       "put": {
         "tags": [
@@ -910,7 +900,7 @@
         "x-requirements": [
           "REQ-22"
         ],
-        "x-phase5-status": "implemented"
+        "x-implementation-status": "implemented"
       },
       "patch": {
         "tags": [
@@ -935,7 +925,7 @@
         "x-requirements": [
           "REQ-22"
         ],
-        "x-phase5-status": "implemented"
+        "x-implementation-status": "implemented"
       },
       "delete": {
         "tags": [
@@ -960,7 +950,7 @@
         "x-requirements": [
           "REQ-22"
         ],
-        "x-phase5-status": "implemented"
+        "x-implementation-status": "implemented"
       }
     },
     "/groups": {
@@ -1022,7 +1012,7 @@
         "x-requirements": [
           "REQ-04"
         ],
-        "x-phase5-status": "implemented"
+        "x-implementation-status": "implemented"
       }
     },
     "/test/report": {
