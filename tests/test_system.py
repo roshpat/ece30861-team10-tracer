@@ -1,14 +1,13 @@
-import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from fastapi.testclient import TestClient
-from jsonschema import Draft202012Validator, FormatChecker
-
 from conftest import create, headers, prepared, setup
+from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
+
 from tracer.app import create_app
-from tracer.validation import ROOT, validate
+from tracer.validation import validate
 
 
 def snap(c, sid='test-session'):

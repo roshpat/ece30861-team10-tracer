@@ -5,9 +5,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
+from conftest import in_app
 from fastapi.testclient import TestClient
 
-from conftest import in_app
 from tracer.app import create_app
 from tracer.store import Store
 

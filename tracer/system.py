@@ -15,7 +15,7 @@ from .businessdays import add_business_days, business_days_left
 from .line_coverage import coverage, request_hits
 from .llm import GEMINI_BASE_URL, UNAVAILABLE, DraftingUnavailable, draft_elements
 from .store import Store
-from .validation import APIError, ORIGINAL, day, decode, fail, timestamp, utcnow, validate
+from .validation import ORIGINAL, APIError, day, decode, fail, timestamp, utcnow, validate
 
 ALL = {'Responder', 'DisclosureApprover', 'Board'}
 WRITERS = {'Responder', 'DisclosureApprover'}
@@ -203,8 +203,8 @@ def build_system(store, llm_client_factory=None):
         try:
             elements = await draft_elements(incident, incident['required_form'], run['llm_base_url'],
                                             llm_client_factory)
-        except DraftingUnavailable:
-            raise APIError(503, 'DRAFTING_UNAVAILABLE', UNAVAILABLE)
+        except DraftingUnavailable as exc:
+            raise APIError(503, 'DRAFTING_UNAVAILABLE', UNAVAILABLE) from exc
         draft = {'draft_id': new_id('draft'), 'incident_id': iid, 'form_type': incident['required_form'],
                  'elements': elements, 'advisory': True, 'status': 'Proposed',
                  'accepted_by': None, 'accepted_at': None}
