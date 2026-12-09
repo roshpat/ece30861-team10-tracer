@@ -56,7 +56,17 @@ Run the tester against a local system:
 python scripts/run_suite.py --tester-url http://127.0.0.1:8000/tester --target-url http://127.0.0.1:8000/system
 ```
 
-The command saves `test-results/report.json`. Each session runs once. If a run
+To see where a run spends its time, time each suite case directly against a system (this
+creates one target session and never uses a tester session):
+
+```bash
+python scripts/time_suite.py --target-url http://127.0.0.1:8000/system
+```
+
+It prints seconds, HTTP requests and seconds per request for each case, and saves
+`test-results/case-timings.json`. The AC-21 silent-LLM check alone waits about 60 s by design.
+
+The run_suite command saves `test-results/report.json`. Each session runs once. If a run
 response is lost, retrieve its report using the session ID instead of resending
 the run request.
 
