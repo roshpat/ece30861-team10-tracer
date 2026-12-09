@@ -16,6 +16,10 @@ from .validation import ORIGINAL, ROOT, APIError, validate
 
 STATES = ORIGINAL['components']['schemas']['State']['enum']
 
+# Every check in this suite is an assert statement. `python -O` (or PYTHONOPTIMIZE) strips asserts,
+# which would turn every check into a silent pass, so the suite refuses to run without them.
+ASSERTIONS_ENABLED = __debug__
+
 
 def instant(value):
     # The contract only requires RFC 3339 date-time, so 'Z' and '+00:00' name the same instant.
@@ -133,6 +137,8 @@ def outcome(exc):
 
 class Suite:
     def __init__(self, client, sid):
+        if not ASSERTIONS_ENABLED:
+            raise RuntimeError('The test suite needs assert statements; run Python without -O or PYTHONOPTIMIZE')
         self.client, self.sid = client, sid
         self.components, self.acs = set(), set()
         self.results = []
@@ -197,8 +203,8 @@ class Suite:
         assert response.status_code in allowed, f'{method} {path}: expected {status}, got {response.status_code}: {response.text[:250]}'
         try:
             body = response.json()
-        except ValueError:
-            raise TargetError(f'{method} {path}: target did not return JSON')
+        except ValueError as exc:
+            raise TargetError(f'{method} {path}: target did not return JSON') from exc
         if code:
             assert body.get('error') == code, f'Expected {code}, received {body}'
         if response.status_code < 400 and path.startswith('/incidents'):
@@ -312,7 +318,7 @@ class Suite:
                 response = await self.call('POST', f"/incidents/{i['incident_id']}/evidence/import", fixture, status=201)
                 imported[source] = response['evidence']
                 assert len(response['evidence']) == 20, f"{len(response['evidence'])} of 20 items returned"
-                for raw, e in zip(fixture['items'], response['evidence']):
+                for raw, e in zip(fixture['items'], response['evidence'], strict=False):
                     validate('EvidenceItem', e)
                     assert e['source'] == source and e['incident_id'] == i['incident_id']
                     assert e['source_ref'] == raw['ticket_id' if source == 'ticketing' else 'alert_id']
@@ -331,7 +337,7 @@ class Suite:
             if prepared is None:
                 continue
             probe, _ = prepared
-            for to, test_id in zip(STATES, ids):
+            for to, test_id in zip(STATES, ids, strict=True):
                 async with self.check(test_id):
                     operation = EDGES.get((state, to))
                     if operation is None:

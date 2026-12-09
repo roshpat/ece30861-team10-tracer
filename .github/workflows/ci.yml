@@ -15,6 +15,24 @@ jobs:
       - run: python -m compileall -q tracer
       - run: python -m coverage run --source=tracer -m pytest -q
       - run: python -m coverage report
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Lint (ruff, rules in ruff.toml)
+        run: python -m ruff check .
+      - name: Security lint (bandit)
+        # B101 (assert) is skipped only where asserts are the test suite's checks; Suite refuses to
+        # run under python -O, which is what B101 warns about (tests/test_tester.py).
+        run: |
+          python -m bandit -q -r tracer scripts server.py -x tracer/suite.py,scripts/demo_dashboard.py
+          python -m bandit -q -s B101 tracer/suite.py scripts/demo_dashboard.py
+      - name: Known-vulnerable dependencies (pip-audit)
+        run: python -m pip_audit -r requirements-dev.txt
   secrets:
     runs-on: ubuntu-latest
     steps:

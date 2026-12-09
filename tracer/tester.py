@@ -165,8 +165,9 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
         try:
             async with client(target) as c:
                 response = await c.post('test/setup', json={'session_id': sid, 'setup': DEFAULT_SETUP})
-        except httpx.RequestError:
-            raise APIError(500, 'COMMUNICATION', 'Could not communicate with system setup', source='communication')
+        except httpx.RequestError as exc:
+            raise APIError(500, 'COMMUNICATION', 'Could not communicate with system setup',
+                           source='communication') from exc
         try:
             body = response.json()
         except ValueError:

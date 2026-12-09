@@ -5,7 +5,7 @@ evidence, recording human materiality determinations, computing SEC Form 8-K
 deadlines, recording filings and amendments, drafting the disclosure with an LLM
 (Google Gemini) that cites the evidence, and maintaining an append-only audit trail. A separate tester API runs HTTP checks against a
 compatible system using the agreed API contract.
-test
+
 ## Local development
 
 Requires Python 3.12.
@@ -117,8 +117,21 @@ python -m coverage run --source=tracer -m pytest -q
 python -m coverage report
 ```
 
-CI checks regression tests, PostgreSQL integration and permissions, and repository
-history for secrets. The HTTP suite reports 181 individual checks covering AC-01
+Static checks (the same commands run in CI's `static` job):
+
+```bash
+python -m ruff check .                    # lint: pyflakes, pycodestyle, bugbear, import order (ruff.toml)
+python -m bandit -q -r tracer scripts server.py -x tracer/suite.py,scripts/demo_dashboard.py
+python -m bandit -q -s B101 tracer/suite.py scripts/demo_dashboard.py
+python -m pip_audit -r requirements-dev.txt   # known CVEs in pinned dependencies
+```
+
+Bandit's B101 (use of `assert`) is skipped only for `tracer/suite.py` and the demo script, where
+asserts are the checks themselves. Because `python -O` strips asserts, the suite refuses to run when
+they are disabled instead of reporting every check as a pass.
+
+CI checks regression tests, static analysis (ruff, bandit, pip-audit), PostgreSQL integration and
+permissions, and repository history for secrets. The HTTP suite reports 181 individual checks covering AC-01
 to AC-23 (one per AC-06 state pair, one per
 refused edit/delete and role, one per invalid input). Each check is its own result,
 so one failure does not hide the checks after it. Clock-dependent checks are

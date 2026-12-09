@@ -5,9 +5,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
+from conftest import STUB, create, headers, prepared, setup
 
 import tracer.llm as llm
-from conftest import STUB, create, headers, prepared, setup
 from tracer.tester import stub_url
 from tracer.validation import ROOT, validate
 
@@ -146,6 +146,7 @@ def test_draft_rules_and_acceptance(client):
     before = snap(client)
     response = draft(client, u)
     assert response.status_code == 409 and response.json()['error'] == 'NOT_MATERIAL'
+    assert snap(client) == before, 'a rejected draft request changed stored data'
     m, e = material(client)
     assert draft(client, m, role='Responder').status_code == 403
     d = draft(client, m).json()
