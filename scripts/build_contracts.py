@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tracer import RELEASE_VERSION
+from tracer import RELEASE_VERSION  # noqa: E402 (requires the repo root on sys.path)
 
 original = json.loads((ROOT / 'contracts/phase2-original.json').read_text())
 
