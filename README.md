@@ -59,8 +59,18 @@ python scripts/run_suite.py --tester-url http://127.0.0.1:8000/tester --target-u
 
 The command saves `test-results/report.json`. Each session runs once. If a run
 response is lost, the runner polls for the stored report for the rest of its
-300-second wait budget. Use --wait-seconds to adjust that budget. A later lookup
+300-second wait budget. Use `--wait-seconds` to adjust that budget. A later lookup
 uses the same session ID.
+
+To see where a run spends its time, time each suite case directly against a system (this
+creates one target session and never uses a tester session):
+
+```bash
+python scripts/time_suite.py --target-url http://127.0.0.1:8000/system
+```
+
+It prints seconds, HTTP requests and seconds per request for each case, and saves
+`test-results/case-timings.json`. The AC-21 silent-LLM check alone waits about 60 s by design.
 
 ## Supported behavior
 
@@ -119,8 +129,21 @@ python -m coverage run --source=tracer -m pytest -q
 python -m coverage report
 ```
 
-CI checks regression tests, PostgreSQL integration and permissions, and repository
-history for secrets. The HTTP suite reports 181 individual checks covering AC-01
+Static checks (the same commands run in CI's `static` job):
+
+```bash
+python -m ruff check .                    # lint: pyflakes, pycodestyle, bugbear, import order (ruff.toml)
+python -m bandit -q -r tracer scripts server.py -x tracer/suite.py,scripts/demo_dashboard.py
+python -m bandit -q -s B101 tracer/suite.py scripts/demo_dashboard.py
+python -m pip_audit -r requirements-dev.txt   # known CVEs in pinned dependencies
+```
+
+Bandit's B101 (use of `assert`) is skipped only for `tracer/suite.py` and the demo script, where
+asserts are the checks themselves. Because `python -O` strips asserts, the suite refuses to run when
+they are disabled instead of reporting every check as a pass.
+
+CI checks regression tests, static analysis (ruff, bandit, pip-audit), PostgreSQL integration and
+permissions, and repository history for secrets. The HTTP suite reports 181 individual checks covering AC-01
 to AC-23 (one per AC-06 state pair, one per
 refused edit/delete and role, one per invalid input). Each check is its own result,
 so one failure does not hide the checks after it. Clock-dependent checks are

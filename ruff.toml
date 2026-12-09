@@ -1,0 +1,11 @@
+# Static checks for Tracer (Phase 6). Run: python -m ruff check .
+target-version = "py312"
+line-length = 120
+extend-exclude = [".venv", ".test-venv", "test-results", "data"]
+
+[lint]
+# E/W: pycodestyle errors and warnings, F: pyflakes (unused names, undefined names),
+# B: flake8-bugbear (likely bugs), I: import order.
+select = ["E", "F", "W", "B", "I"]
+# Long lines are kept where they hold one readable check or message; the formatter is not enforced.
+ignore = ["E501"]

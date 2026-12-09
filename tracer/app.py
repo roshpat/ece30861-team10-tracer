@@ -10,9 +10,10 @@ from .store import Store
 from .system import build_system
 from .tester import build_tester
 
+LOCAL_ENV_FILE = Path(__file__).resolve().parents[1] / '.env.local'
 
 
-def load_local_llm_settings(path=Path(__file__).resolve().parents[1] / '.env.local'):
+def load_local_llm_settings(path=LOCAL_ENV_FILE):
     """Read only GEMINI_* settings from a local, git-ignored .env.local for development.
 
     Other keys in that file (such as a production DATABASE_URL) are deliberately ignored, so a

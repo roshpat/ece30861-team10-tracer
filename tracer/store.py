@@ -4,7 +4,6 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-
 _COVERAGE_KEY = '_source_line_hits'
 
 
