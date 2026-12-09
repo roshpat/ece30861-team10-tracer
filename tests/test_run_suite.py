@@ -1,6 +1,7 @@
 import json
 
 import httpx
+import pytest
 
 from scripts import run_suite
 
@@ -34,3 +35,16 @@ def test_runner_recovers_report_after_lost_run_response(tmp_path, monkeypatch):
         ('GET', '/tester/test/report'),
         ('GET', '/tester/test/report'),
     ]
+
+
+@pytest.mark.parametrize(('test_id', 'outcome', 'message', 'expected'), [
+    ('T-OPTIONAL-tag-evidence', 'skip', 'REQ-05 is built; AC-05 checks it', 0),
+    ('T-OPTIONAL-groups', 'skip', 'REQ-04 is built; AC-04 checks it', 0),
+    ('T-OPTIONAL-voluntary-disclosure', 'skip', 'REQ-18 is built; AC-19 checks it', 0),
+    ('T-OPTIONAL-groups', 'skip', 'Not executed after tester abort.', 1),
+    ('T-AC16-draft-structure', 'skip', 'Drafting unavailable', 1),
+    ('T-OPTIONAL-groups', 'fail', 'Unexpected HTTP status', 1),
+    ('T-OPTIONAL-groups', 'error', 'Request timed out', 1),
+])
+def test_suite_exit_code(test_id, outcome, message, expected):
+    assert run_suite.suite_exit_code([{'test_id': test_id, 'outcome': outcome, 'message': message}]) == expected

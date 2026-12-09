@@ -7,6 +7,20 @@ from time import monotonic, sleep
 
 import httpx
 
+EXPECTED_SKIPS = {
+    'T-OPTIONAL-tag-evidence': 'REQ-05 is built; AC-05 checks it',
+    'T-OPTIONAL-groups': 'REQ-04 is built; AC-04 checks it',
+    'T-OPTIONAL-voluntary-disclosure': 'REQ-18 is built; AC-19 checks it',
+}
+
+
+def suite_exit_code(results):
+    return int(any(
+        result['outcome'] in {'fail', 'error'}
+        or (result['outcome'] == 'skip' and EXPECTED_SKIPS.get(result['test_id']) != result['message'])
+        for result in results
+    ))
+
 
 def wait_for_report(client, url, sid, deadline):
     while (remaining := deadline - monotonic()) > 0:
@@ -63,7 +77,7 @@ def main():
         path.write_text(json.dumps(report, indent=2)+'\n')
         counts = {name:sum(r['outcome'] == name for r in report['results']) for name in ['pass','fail','error','skip']}
         print(json.dumps({'session_id':sid,'results':counts,'coverage':report['coverage']}, indent=2))
-        return int(bool(counts['fail'] or counts['error'] or counts['skip']))
+        return suite_exit_code(report['results'])
 
 
 if __name__ == '__main__':
