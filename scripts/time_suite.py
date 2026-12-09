@@ -24,7 +24,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tracer.suite import Suite, outcome, plan  # noqa: E402
-from tracer.tester import DEFAULT_SETUP  # noqa: E402
+from tracer.tester import DEFAULT_SETUP, unreported  # noqa: E402
 
 OUTCOMES = ('pass', 'fail', 'error', 'skip')
 
@@ -63,9 +63,15 @@ async def time_cases(target, stub_base, client_factory=None, timeout=10.0):
             except Exception as exc:
                 # Same rule as the tester: a mapped outcome (a whole-case skip, say) ends this case
                 # only; anything else is a defect in the suite and stops the timing run.
-                if outcome(exc) is None:
+                result = outcome(exc)
+                if result is None:
                     raise
+                for test_id in unreported(suite, ids):
+                    suite.record(test_id, result)
             seconds = time.monotonic() - start
+            for test_id in unreported(suite, ids):
+                suite.record(test_id, {'outcome': 'error', 'source': 'tester',
+                                       'message': 'Planned check was not executed by the suite.'})
             results = suite.results[first_result:]
             rows.append({
                 'case': method,
@@ -84,7 +90,8 @@ def summary(rows):
     lines = [f"{'case':<24}{'seconds':>9}{'share':>8}{'requests':>10}{'s/request':>11}"]
     for r in sorted(rows, key=lambda r: r['seconds'], reverse=True):
         per = r['seconds'] / r['http_requests'] if r['http_requests'] else 0.0
-        lines.append(f"{r['case']:<24}{r['seconds']:>9.2f}{r['seconds'] / total:>8.0%}{r['http_requests']:>10}{per:>11.3f}")
+        share = r['seconds'] / total if total else 0.0
+        lines.append(f"{r['case']:<24}{r['seconds']:>9.2f}{share:>8.0%}{r['http_requests']:>10}{per:>11.3f}")
     lines.append(f"{'total':<24}{total:>9.2f}{'':>8}{requests:>10}")
     return '\n'.join(lines)
 
