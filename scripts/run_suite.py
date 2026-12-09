@@ -3,8 +3,25 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from time import monotonic, sleep
 
 import httpx
+
+
+def wait_for_report(client, url, sid, deadline):
+    while (remaining := deadline - monotonic()) > 0:
+        try:
+            response = client.get(url, params={'session_id': sid}, timeout=min(10, remaining))
+        except httpx.RequestError:
+            pass
+        else:
+            if response.status_code == 200:
+                return response.json()
+            if response.status_code != 409 and response.status_code < 500:
+                print(response.text, file=sys.stderr)
+                break
+        sleep(max(0, min(2, deadline - monotonic())))
+    return None
 
 
 def main():
@@ -12,10 +29,15 @@ def main():
     parser.add_argument('--tester-url', default='http://127.0.0.1:8000/tester')
     parser.add_argument('--target-url', default='http://127.0.0.1:8000/system')
     parser.add_argument('--output', default='test-results/report.json')
+    parser.add_argument('--wait-seconds', type=float, default=300,
+                        help='Total wait for the run response and report recovery (default: 300)')
     args = parser.parse_args()
-    with httpx.Client(timeout=150, trust_env=False) as client:
+    if not 0 < args.wait_seconds < float('inf'):
+        parser.error('--wait-seconds must be a finite positive number')
+    base = args.tester_url.rstrip('/')
+    with httpx.Client(timeout=20, trust_env=False) as client:
         try:
-            setup = client.post(args.tester_url.rstrip('/') + '/test/setup', json={'target_url':args.target_url})
+            setup = client.post(base + '/test/setup', json={'target_url':args.target_url})
         except httpx.RequestError as exc:
             print('Tester setup could not be reached: ' + type(exc).__name__, file=sys.stderr)
             return 2
@@ -23,18 +45,19 @@ def main():
             print(setup.text, file=sys.stderr)
             return 2
         sid = setup.json()['session_id']
+        deadline = monotonic() + args.wait_seconds
         try:
-            run = client.post(args.tester_url.rstrip('/') + '/test/run', json={'session_id':sid})
+            run = client.post(base + '/test/run', json={'session_id':sid},
+                              timeout=min(args.wait_seconds, 245))
         except httpx.RequestError:
             run = None
         if run is not None and run.status_code == 200:
             report = run.json()
         else:
-            lookup = client.get(args.tester_url.rstrip('/') + '/test/report', params={'session_id':sid})
-            if lookup.status_code != 200:
-                print(f'Session {sid}: report not ready/available. Retrieve it later; do not repeat /test/run. {lookup.text}', file=sys.stderr)
+            report = wait_for_report(client, base + '/test/report', sid, deadline)
+            if report is None:
+                print(f'Session {sid}: report unavailable within the wait budget. Retrieve it later using /test/report.', file=sys.stderr)
                 return 2
-            report = lookup.json()
         path = Path(args.output)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(report, indent=2)+'\n')

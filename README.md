@@ -42,6 +42,7 @@ Deployed services:
 - System documentation: https://tracer-team10.vercel.app/system/docs
 - Tester documentation: https://tracer-team10.vercel.app/tester/docs
 - Dashboard: https://tracer-team10.vercel.app/dashboard
+- Health: https://tracer-team10.vercel.app/health
 
 `GET /system` and `GET /tester` return service name, version, status, and
 documentation URL. Use `/health` to check database readiness.
@@ -56,6 +57,11 @@ Run the tester against a local system:
 python scripts/run_suite.py --tester-url http://127.0.0.1:8000/tester --target-url http://127.0.0.1:8000/system
 ```
 
+The command saves `test-results/report.json`. Each session runs once. If a run
+response is lost, the runner polls for the stored report for the rest of its
+300-second wait budget. Use `--wait-seconds` to adjust that budget. A later lookup
+uses the same session ID.
+
 To see where a run spends its time, time each suite case directly against a system (this
 creates one target session and never uses a tester session):
 
@@ -65,10 +71,6 @@ python scripts/time_suite.py --target-url http://127.0.0.1:8000/system
 
 It prints seconds, HTTP requests and seconds per request for each case, and saves
 `test-results/case-timings.json`. The AC-21 silent-LLM check alone waits about 60 s by design.
-
-The run_suite command saves `test-results/report.json`. Each session runs once. If a run
-response is lost, retrieve its report using the session ID instead of resending
-the run request.
 
 ## Supported behavior
 
@@ -152,6 +154,11 @@ When the tester checks our own system (same host, or a URL in `TRACER_OWN_SYSTEM
 its report also includes `coverage.model`: the design requirements in
 [the model coverage mapping](docs/model-coverage.md) that at least one executed check
 evaluated. Cross-team reports omit it, as the class testing interface requires.
+System code coverage counts distinct executable lines exercised by project
+requests in the session on the current source revision. The Tester forwards
+the target measurement. The committed verification/ files record the historical
+Phase 3 run.
+
 Coverage measures exercised behavior; it does not imply that every feature is
 implemented.
 

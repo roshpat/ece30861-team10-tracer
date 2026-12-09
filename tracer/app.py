@@ -4,6 +4,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from . import RELEASE_VERSION
 from .dashboard import build_dashboard
 from .store import Store
 from .system import build_system
@@ -39,7 +40,7 @@ li{margin:.5rem 0}
 @media (prefers-color-scheme:dark){body{color:#e6e6e6;background:#151515}a{color:#7ab7ff}code{background:#2a2a2a}}
 </style></head><body>
 <h1>Tracer &mdash; Team 10</h1>
-<p>Phase 5 service for tracking cybersecurity incidents, evidence, human materiality
+<p>Phase 6 service for tracking cybersecurity incidents, evidence, human materiality
 determinations, Form 8-K/6-K deadlines, filings, amendments, LLM-drafted disclosures with
 evidence citations, and an append-only audit trail (SEC Form 8-K Item 1.05).</p>
 <ul>
@@ -61,7 +62,7 @@ def create_app(db_path=None, client_factory=None, suite_factory=None, llm_client
             raise RuntimeError('DATABASE_URL is required on Vercel; local SQLite is not persistent')
         database = os.environ.get('TRACER_DB_PATH', 'data/tracer.sqlite3')
     store = Store(database)
-    app = FastAPI(title='Tracer Phase 5', version='1.3.0-phase5')
+    app = FastAPI(title='Tracer Phase 6', version=RELEASE_VERSION)
     app.state.store = store
     system = build_system(store, llm_client_factory)
     options = {'client_factory': client_factory}
@@ -96,7 +97,7 @@ def create_app(db_path=None, client_factory=None, suite_factory=None, llm_client
             store.check()
         except Exception:
             return JSONResponse({'status': 'unavailable', 'database': 'unavailable'}, status_code=503)
-        return {'status': 'ok', 'phase': 5}
+        return {'status': 'ok', 'phase': 6}
 
     return app
 

@@ -1,4 +1,4 @@
-"""Phase 5 project behavior. Test controls follow the class session interface."""
+"""Tracer project behavior. Test controls follow the class session interface."""
 import copy
 import json
 import logging
@@ -104,7 +104,7 @@ def find_draft(db, sid, draft_id):
 
 
 def build_system(store, llm_client_factory=None):
-    app = FastAPI(title='Tracer Phase 5 System')
+    app = FastAPI(title='Tracer Phase 6 System')
     app.state.store = store
 
     @app.exception_handler(APIError)
