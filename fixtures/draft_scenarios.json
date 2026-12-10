@@ -1,0 +1,104 @@
+{
+  "description": "Synthetic classroom incidents for the AC-09 and AC-16 to AC-18 draft reviews. Every name, address and system below is invented. Some items deliberately include technical detail (hosts, IP addresses, CVEs, ports) so reviewers can judge the sensitive-detail flags (REQ-17).",
+  "scenarios": [
+    {
+      "title": "Ransomware on file servers",
+      "discovery_date": "2026-10-01",
+      "ticketing": [
+        {"ticket_id": "TKT-1101", "summary": "File shares encrypted in finance department", "description": "Staff report that files on the finance shares were renamed with a .lockx extension and a ransom note was left in each folder. Month-end close is paused.", "created_at": "2026-10-01T13:20:00Z"},
+        {"ticket_id": "TKT-1102", "summary": "Order processing delayed", "description": "Customer orders could not be invoiced for two days while the finance file servers were restored from backup.", "created_at": "2026-10-03T09:05:00Z"}
+      ],
+      "siem": [
+        {"alert_id": "SIEM-2101", "rule_name": "Mass file rename detected on fs-fin-02", "severity": "critical", "description": "Over 40,000 file renames in 10 minutes from service account svc-backup on host fs-fin-02 (10.20.4.17).", "detected_at": "2026-10-01T12:58:00Z"}
+      ]
+    },
+    {
+      "title": "Customer database exfiltration",
+      "discovery_date": "2026-10-01",
+      "ticketing": [
+        {"ticket_id": "TKT-1201", "summary": "Unusual export from customer database", "description": "The data team found a 30 GB export of the customer table that nobody requested. Records include names, emails and partial card numbers.", "created_at": "2026-10-02T10:00:00Z"}
+      ],
+      "siem": [
+        {"alert_id": "SIEM-2201", "rule_name": "Large outbound transfer to unknown host", "severity": "high", "description": "31 GB sent over port 443 from db-cust-01 to 203.0.113.45 between 01:00 and 03:00 UTC.", "detected_at": "2026-10-01T03:10:00Z"},
+        {"alert_id": "SIEM-2202", "rule_name": "Login from new country for admin account", "severity": "medium", "description": "Database administrator account signed in from an unrecognized location two hours before the transfer.", "detected_at": "2026-09-30T23:40:00Z"}
+      ]
+    },
+    {
+      "title": "Payroll vendor breach",
+      "discovery_date": "2026-10-02",
+      "ticketing": [
+        {"ticket_id": "TKT-1301", "summary": "Payroll vendor notified us of a breach", "description": "Our third-party payroll provider reported unauthorized access to its systems that may include our employees' tax and bank details.", "created_at": "2026-10-02T15:30:00Z"}
+      ],
+      "siem": []
+    },
+    {
+      "title": "Denial of service on customer portal",
+      "discovery_date": "2026-10-01",
+      "ticketing": [
+        {"ticket_id": "TKT-1401", "summary": "Customer portal unavailable", "description": "Customers could not log in to the portal for about six hours. Support received roughly 1,200 complaints.", "created_at": "2026-10-01T18:00:00Z"}
+      ],
+      "siem": [
+        {"alert_id": "SIEM-2401", "rule_name": "Request flood on web tier", "severity": "high", "description": "Sustained 900,000 requests per minute against portal.example-corp.test from a botnet; WAF rule 1042 was disabled during a maintenance window.", "detected_at": "2026-10-01T12:10:00Z"}
+      ]
+    },
+    {
+      "title": "Phishing compromise of finance email",
+      "discovery_date": "2026-10-02",
+      "ticketing": [
+        {"ticket_id": "TKT-1501", "summary": "Fraudulent wire request", "description": "A finance employee's mailbox was used to request a $480,000 wire to a new vendor account. The wire was stopped before release.", "created_at": "2026-10-02T11:45:00Z"}
+      ],
+      "siem": [
+        {"alert_id": "SIEM-2501", "rule_name": "Mailbox forwarding rule created", "severity": "medium", "description": "A rule forwarding all mail to an external address was added to the controller's mailbox after a sign-in from a phishing page.", "detected_at": "2026-10-02T08:30:00Z"}
+      ]
+    },
+    {
+      "title": "Exploited VPN vulnerability",
+      "discovery_date": "2026-10-01",
+      "ticketing": [
+        {"ticket_id": "TKT-1601", "summary": "Emergency VPN patching", "description": "IT is patching the remote-access VPN after the vendor confirmed active exploitation. Remote staff are offline during patching.", "created_at": "2026-10-01T16:00:00Z"}
+      ],
+      "siem": [
+        {"alert_id": "SIEM-2601", "rule_name": "Exploit signature on VPN gateway", "severity": "critical", "description": "Traffic matching CVE-2026-1188 against vpn-gw-01; the appliance is still unpatched on firmware 9.1.3.", "detected_at": "2026-10-01T14:22:00Z"},
+        {"alert_id": "SIEM-2602", "rule_name": "New local admin on engineering workstation", "severity": "high", "description": "An unknown local administrator was created on three engineering workstations after VPN sessions from the exploited gateway.", "detected_at": "2026-10-01T15:05:00Z"}
+      ]
+    },
+    {
+      "title": "Source code repository leak",
+      "discovery_date": "2026-10-03",
+      "ticketing": [
+        {"ticket_id": "TKT-1701", "summary": "Internal code found on public site", "description": "A researcher reported that parts of our pricing engine source code were posted on a public paste site.", "created_at": "2026-10-03T09:30:00Z"}
+      ],
+      "siem": [
+        {"alert_id": "SIEM-2701", "rule_name": "Repository clone by dormant account", "severity": "medium", "description": "A contractor account inactive for 90 days cloned 14 private repositories.", "detected_at": "2026-09-29T22:15:00Z"}
+      ]
+    },
+    {
+      "title": "Manufacturing line control outage",
+      "discovery_date": "2026-10-02",
+      "ticketing": [
+        {"ticket_id": "TKT-1801", "summary": "Production line 3 stopped", "description": "Line 3 at the Dayton plant halted for 18 hours after operator consoles locked up. About 6,000 units of output were lost.", "created_at": "2026-10-02T07:00:00Z"}
+      ],
+      "siem": [
+        {"alert_id": "SIEM-2801", "rule_name": "Malware on plant HMI", "severity": "critical", "description": "Wiper malware detected on HMI-03 after a USB device was connected; the plant network segment 172.16.30.0/24 has no firewall to the office network.", "detected_at": "2026-10-02T06:40:00Z"}
+      ]
+    },
+    {
+      "title": "Cloud storage misconfiguration",
+      "discovery_date": "2026-10-03",
+      "ticketing": [
+        {"ticket_id": "TKT-1901", "summary": "Public storage bucket found", "description": "A storage bucket holding scanned loan applications was publicly readable for about three weeks. Access logs are being reviewed.", "created_at": "2026-10-03T14:10:00Z"}
+      ],
+      "siem": []
+    },
+    {
+      "title": "Insider data theft",
+      "discovery_date": "2026-10-02",
+      "ticketing": [
+        {"ticket_id": "TKT-2001", "summary": "Departing employee copied client files", "description": "HR reported that a sales manager who resigned copied client contract files to a personal cloud account before leaving.", "created_at": "2026-10-02T17:20:00Z"}
+      ],
+      "siem": [
+        {"alert_id": "SIEM-3001", "rule_name": "Upload to personal cloud storage", "severity": "medium", "description": "2.3 GB uploaded to a personal storage service from laptop LT-4471 over two days.", "detected_at": "2026-10-01T21:00:00Z"}
+      ]
+    }
+  ]
+}

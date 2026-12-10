@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import time
 import uuid
 from urllib.parse import urlsplit
 
@@ -17,6 +18,9 @@ from .validation import APIError, decode, fail
 
 logger = logging.getLogger(__name__)
 DEFAULT_SETUP = {'test_now': '2026-10-05T15:00:00Z', 'registrant_type': 'Domestic'}
+# While a run is in progress its stored report carries this key, so a later lookup can tell a run
+# that the platform killed (Vercel ends a function at maxDuration, 300 s) from one still running.
+STARTED_KEY = '_started_at'
 
 
 def target_url(value):
@@ -99,6 +103,23 @@ def unreported(suite, ids):
     return [test_id for test_id in ids if test_id not in done]
 
 
+def in_progress(report, started):
+    return json.dumps({**report, STARTED_KEY: started})
+
+
+def close_stale_run(report, sid, target, own):
+    """Finish the stored report of a run whose process was killed: keep the checks it recorded and
+    mark every other planned check as not executed. Returns the final report."""
+    report = {k: v for k, v in report.items() if k != STARTED_KEY} if 'results' in report else empty_report(sid, target)
+    done = {r['test_id'] for r in report['results']}
+    report['results'] += [{'test_id': test_id, 'outcome': 'skip',
+                           'message': 'Not executed: the tester run ended without finishing (platform time limit).'}
+                          for test_id, _, _ in cases() if test_id not in done]
+    if own:
+        report['coverage']['model'] = model_coverage(report['results'])
+    return report
+
+
 def validate_code_coverage(value):
     if not isinstance(value, dict) or not {'covered', 'total', 'basis'} <= value.keys() or not isinstance(value.get('basis'), str) or not value['basis'].strip():
         raise TargetError('System coverage requires a nonempty basis')
@@ -115,6 +136,9 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
     app.state.tasks = {}
     timeout = float(os.environ.get('TRACER_PROJECT_TIMEOUT_SECONDS', '10'))
     suite_limit = float(os.environ.get('TRACER_SUITE_TIMEOUT_SECONDS', '240'))
+    # A run still marked running after this long cannot be alive: the suite stops at suite_limit and
+    # the platform kills a function at its maxDuration (300 s on Vercel). LIM-03.
+    stale_after = float(os.environ.get('TRACER_STALE_RUN_SECONDS', str(max(suite_limit, 300) + 30)))
 
     def client(target):
         if client_factory:
@@ -188,10 +212,45 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
             db.execute('INSERT INTO tester_sessions VALUES(?,?,?,NULL)', (sid, target, 'ready'))
         return {'session_id': sid}
 
-    async def execute(sid, target, stub_base=None, own=False):
+    async def isolated_silent_check(c, sid, stub_base):
+        """Run AC-21's silent-LLM check (a ~60 s wait by design) in its own target session.
+
+        Started before the other cases, it overlaps them instead of adding a minute to every
+        /test/run. A separate session keeps its LLM setting and snapshots apart from the main one.
+        Returns the side suite and the exception, if any, that ended it outside a check.
+        """
+        side = suite_factory(c, f'{sid}-ac21')
+        side.stub_base = stub_base
+        try:
+            response = await c.post('test/setup', json={'session_id': side.sid, 'setup': DEFAULT_SETUP})
+            if response.status_code != 201:
+                raise TargetError(f'AC-21 session setup returned HTTP {response.status_code}')
+            await side.ac21_silent()
+        except Exception as exc:  # Mapped (or re-raised) when the main run reaches AC-21.
+            return side, exc
+        return side, None
+
+    async def run_case(suite, method, silent_task):
+        if method != 'ac21' or silent_task is None:
+            await getattr(suite, method)()
+            return
+        try:
+            await suite.ac21(include_silent=False)
+        finally:
+            side, side_exc = await silent_task
+            for result in side.results:
+                if unreported(suite, [result['test_id']]):
+                    suite.record(result['test_id'], {k: v for k, v in result.items() if k != 'test_id'})
+            suite.components |= side.components
+        if side_exc is not None:
+            raise side_exc
+
+    async def execute(sid, target, stub_base=None, own=False, started=None):
         report = empty_report(sid, target)
+        started = time.time() if started is None else started
         aborted = False
         suite = None
+        silent_task = None
         current_ids = []
         try:
             async with client(target) as c:
@@ -199,11 +258,13 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
                 suite.stub_base = stub_base
                 report['results'] = suite.results  # Checks record into the report as they finish.
                 suite.components.add('session_control')  # Target preparation already succeeded.
+                if type(suite).ac21 is Suite.ac21:  # A suite that replaces AC-21 (in tests) runs it as written.
+                    silent_task = asyncio.create_task(isolated_silent_check(c, sid, stub_base))
                 for method, acs, ids in plan():
                     current_ids = ids
                     suite.acs.update(acs)
                     try:
-                        await getattr(suite, method)()
+                        await run_case(suite, method, silent_task)
                     except Exception as exc:
                         # Raised outside any check (shared setup, or a whole-case skip): it decides
                         # every check of this case that has not reported yet.
@@ -226,7 +287,7 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
                     report['coverage']['component']['covered'] = len(suite.components)
                     report['coverage']['system']['covered'] = len(suite.acs)
                     with store.transaction() as db:
-                        db.execute('UPDATE tester_sessions SET report=? WHERE id=?', (json.dumps(report), sid))
+                        db.execute('UPDATE tester_sessions SET report=? WHERE id=?', (in_progress(report, started), sid))
                 try:
                     response = await c.get('test/report', params={'session_id': sid})
                     if response.status_code != 200:
@@ -246,6 +307,8 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
                                           'message': 'Tester aborted while evaluating this check.'})
             logger.exception('Suite aborted for session %s', sid)
         finally:
+            if silent_task is not None and not silent_task.done():
+                silent_task.cancel()
             if suite is not None:
                 report['coverage']['component']['covered'] = len(suite.components)
                 report['coverage']['system']['covered'] = len(suite.acs)
@@ -257,13 +320,14 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
                 # Phase 5: model coverage appears only when the tester checks its own team's system.
                 report['coverage']['model'] = model_coverage(report['results'])
             with store.transaction() as db:
-                db.execute('UPDATE tester_sessions SET status=?,report=? WHERE id=?',
+                # Only a run still marked running is finalized here; a lookup may already have closed it.
+                db.execute("UPDATE tester_sessions SET status=?,report=? WHERE id=? AND status='running'",
                            ('aborted' if aborted else 'complete', json.dumps(report), sid))
         return aborted, report
 
-    async def bounded_execute(sid, target, stub_base=None, own=False):
+    async def bounded_execute(sid, target, stub_base=None, own=False, started=None):
         # wait_for cancels the execution task; execute catches cancellation and persists its report.
-        return await asyncio.wait_for(execute(sid, target, stub_base, own), timeout=suite_limit)
+        return await asyncio.wait_for(execute(sid, target, stub_base, own, started), timeout=suite_limit)
 
     @app.post('/test/run')
     async def run(request: Request):
@@ -272,10 +336,13 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
             session = get_session(db, sid)
             if session['status'] != 'ready':
                 raise APIError(409, 'CONFLICT', 'This session has already started its one suite', source='tester')
-            db.execute("UPDATE tester_sessions SET status='running' WHERE id=?", (sid,))
+            started = time.time()
             target = session['target']
+            db.execute("UPDATE tester_sessions SET status='running',report=? WHERE id=?",
+                       (in_progress(empty_report(sid, target), started), sid))
         # The target's failure tests call back into this tester's LLM stub (AC-21).
-        task = asyncio.create_task(bounded_execute(sid, target, stub_url(request), same_team(target, request)))
+        task = asyncio.create_task(bounded_execute(sid, target, stub_url(request), same_team(target, request),
+                                                   started))
         app.state.tasks[sid] = task
         task.add_done_callback(lambda _: app.state.tasks.pop(sid, None))
         aborted, report = await asyncio.shield(task)
@@ -288,6 +355,15 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
         sid = validate_sid({'session_id': request.query_params.get('session_id')})
         with store.transaction() as db:
             session = get_session(db, sid)
+            if session['status'] == 'running' and session['report']:
+                stored = json.loads(session['report'])
+                started = stored.get(STARTED_KEY)
+                if isinstance(started, (int, float)) and time.time() - started > stale_after:
+                    final = close_stale_run(stored, sid, session['target'], same_team(session['target'], request))
+                    db.execute("UPDATE tester_sessions SET status='aborted',report=? WHERE id=? AND status='running'",
+                               (json.dumps(final), sid))
+                    logger.warning('Closed tester session %s left running for %.0f s', sid, time.time() - started)
+                    return final
             if session['status'] not in {'complete', 'aborted'}:
                 raise APIError(409, 'CONFLICT', 'Suite has not ended; retry report lookup later', source='tester')
             return json.loads(session['report'])

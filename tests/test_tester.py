@@ -327,3 +327,63 @@ def test_suite_refuses_to_run_without_assertions(tmp_path, monkeypatch):
         validate_report(report)
         # Nothing ran, so nothing may be reported as a pass.
         assert report['results'] and all(r['outcome'] == 'skip' for r in report['results'])
+
+
+def test_silent_llm_check_runs_in_its_own_target_session(client):
+    # AC-21's silent-LLM check waits ~60 s by design, so the tester overlaps it with the other cases
+    # in a dedicated target session instead of adding that minute to every run.
+    sid = client.post('/tester/test/setup', json={'target_url':'http://testserver/system'}).json()['session_id']
+    report = client.post('/tester/test/run', json={'session_id':sid}).json()
+    ids = [r['test_id'] for r in report['results']]
+    assert ids == [test_id for test_id, _, _ in cases()]  # Merged back in plan order, each once.
+    by_id = {r['test_id']: r for r in report['results']}
+    assert all(by_id[t]['outcome'] == 'pass' for t in ('T-AC21-error-stub', 'T-AC21-core-works-without-llm',
+                                                       'T-AC21-silent-stub'))
+    side = client.get('/system/test/report', params={'session_id': sid + '-ac21'})
+    assert side.status_code == 200  # The dedicated session exists on the target...
+    main = client.get(f'/system/test/report/{sid}', headers={'X-Test-Run': sid, 'X-User-Id': 'u',
+                                                             'X-User-Role': 'DisclosureApprover'}).json()
+    # ...and the main session's LLM setting was never pointed at the silent stub (it is restored to the default).
+    assert not main['run']['llm_base_url'].endswith('/silent')
+
+
+def _mark_running(db_path, sid, started, results=()):
+    import sqlite3
+    report = {'session_id': sid, 'target_url': 'https://team-b.example.edu/system', 'results': list(results),
+              'coverage': {'code': {'covered': None, 'total': None, 'basis': 'x'},
+                           'component': {'covered': 0, 'total': len(COMPONENTS), 'basis': 'x'},
+                           'system': {'covered': 0, 'total': len(SYSTEM_ACS), 'basis': 'x'}},
+              '_started_at': started}
+    with sqlite3.connect(db_path) as db:
+        db.execute("UPDATE tester_sessions SET status='running', report=? WHERE id=?", (json.dumps(report), sid))
+
+
+def test_lookup_closes_a_run_the_platform_killed(tmp_path, monkeypatch):
+    # LIM-03: a run killed mid-suite (Vercel maxDuration) used to stay "running", so every lookup
+    # answered 409 forever. Past the stale limit, the lookup now finalizes it as aborted.
+    import time
+    monkeypatch.setenv('TRACER_STALE_RUN_SECONDS', '330')
+    app = mock_app(tmp_path, happy_setup)
+    with TestClient(app) as c:
+        sid = c.post('/tester/test/setup', json={'target_url':'https://team-b.example.edu/system'}).json()['session_id']
+        kept = {'test_id': 'T-AC01', 'outcome': 'pass', 'message': 'All expected checks passed.'}
+        _mark_running(tmp_path / 'mock.sqlite3', sid, time.time() - 600, [kept])
+        report = c.get('/tester/test/report', params={'session_id': sid})
+        assert report.status_code == 200
+        body = report.json()
+        validate_report(body)
+        assert '_started_at' not in body
+        assert body['results'][0] == kept  # Checks recorded before the kill are kept...
+        assert [r['test_id'] for r in body['results']] == [t for t, _, _ in cases()]
+        assert all(r['outcome'] == 'skip' for r in body['results'][1:])  # ...the rest are not executed.
+        assert c.get('/tester/test/report', params={'session_id': sid}).json() == body  # Final and stable.
+        assert c.post('/tester/test/run', json={'session_id': sid}).status_code == 409
+
+
+def test_lookup_leaves_a_recent_run_running(tmp_path):
+    import time
+    app = mock_app(tmp_path, happy_setup)
+    with TestClient(app) as c:
+        sid = c.post('/tester/test/setup', json={'target_url':'https://team-b.example.edu/system'}).json()['session_id']
+        _mark_running(tmp_path / 'mock.sqlite3', sid, time.time() - 30)
+        assert c.get('/tester/test/report', params={'session_id': sid}).status_code == 409

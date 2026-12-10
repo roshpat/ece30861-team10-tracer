@@ -771,7 +771,9 @@ class Suite:
         async with self.check('T-DRAFT-accept-twice'):
             await self.unchanged('POST', accept, None, status=409, code='CONFLICT')
 
-    async def ac21(self):
+    async def ac21(self, include_silent=True):
+        """AC-21 LLM failure isolation. The tester can run the ~60 s silent-LLM check separately
+        (ac21_silent, in its own target session) so that wait overlaps the rest of the suite."""
         await self.optional_built('REQ-20')
         if not getattr(self, 'stub_base', None):
             raise SkipTest('This tester has no reachable LLM stub URL')
@@ -790,17 +792,31 @@ class Suite:
             async with self.check('T-AC21-core-works-without-llm'):
                 j, f = await self.prepared('DisclosureRecorded')
                 assert j['state'] == 'DisclosureRecorded', f"core workflow reached {j['state']}"
-            async with self.check('T-AC21-silent-stub'):
+            if include_silent:
                 await self.llm_url(self.stub_base + '/silent')
-                start = time.monotonic()
-                error = await self.unchanged('POST', drafts, None, status=503, code='DRAFTING_UNAVAILABLE',
-                                             timeout=DRAFT_TIMEOUT)
-                elapsed = time.monotonic() - start
-                assert error.get('message') == UNAVAILABLE, f"message {error.get('message')!r}"
-                assert SILENT_WINDOW[0] <= elapsed <= SILENT_WINDOW[1], \
-                    f'answered after {elapsed:.1f} s, expected {SILENT_WINDOW[0]}-{SILENT_WINDOW[1]} s'
+                await self.silent_stub_check(drafts)
         finally:
             await self.llm_url(original)
+
+    async def ac21_silent(self):
+        """AC-21(b) alone, for a dedicated target session: nothing else runs in that session, so its
+        60 s wait cannot disturb (or be disturbed by) the other cases' snapshots and settings."""
+        await self.optional_built('REQ-20')
+        if not getattr(self, 'stub_base', None):
+            raise SkipTest('This tester has no reachable LLM stub URL')
+        i, _ = await self.prepared('DeterminedMaterial')
+        await self.llm_url(self.stub_base + '/silent')  # Skips the check without the settings extension.
+        await self.silent_stub_check(f"/incidents/{i['incident_id']}/drafts")
+
+    async def silent_stub_check(self, drafts):
+        async with self.check('T-AC21-silent-stub'):
+            start = time.monotonic()
+            error = await self.unchanged('POST', drafts, None, status=503, code='DRAFTING_UNAVAILABLE',
+                                         timeout=DRAFT_TIMEOUT)
+            elapsed = time.monotonic() - start
+            assert error.get('message') == UNAVAILABLE, f"message {error.get('message')!r}"
+            assert SILENT_WINDOW[0] <= elapsed <= SILENT_WINDOW[1], \
+                f'answered after {elapsed:.1f} s, expected {SILENT_WINDOW[0]}-{SILENT_WINDOW[1]} s'
 
     async def ac19(self):
         await self.optional_built('REQ-18')
