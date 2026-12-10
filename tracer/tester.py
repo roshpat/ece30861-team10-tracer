@@ -188,10 +188,44 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
             db.execute('INSERT INTO tester_sessions VALUES(?,?,?,NULL)', (sid, target, 'ready'))
         return {'session_id': sid}
 
+    async def isolated_silent_check(c, sid, stub_base):
+        """Run AC-21's silent-LLM check (a ~60 s wait by design) in its own target session.
+
+        Started before the other cases, it overlaps them instead of adding a minute to every
+        /test/run. A separate session keeps its LLM setting and snapshots apart from the main one.
+        Returns the side suite and the exception, if any, that ended it outside a check.
+        """
+        side = suite_factory(c, f'{sid}-ac21')
+        side.stub_base = stub_base
+        try:
+            response = await c.post('test/setup', json={'session_id': side.sid, 'setup': DEFAULT_SETUP})
+            if response.status_code != 201:
+                raise TargetError(f'AC-21 session setup returned HTTP {response.status_code}')
+            await side.ac21_silent()
+        except Exception as exc:  # Mapped (or re-raised) when the main run reaches AC-21.
+            return side, exc
+        return side, None
+
+    async def run_case(suite, method, silent_task):
+        if method != 'ac21' or silent_task is None:
+            await getattr(suite, method)()
+            return
+        try:
+            await suite.ac21(include_silent=False)
+        finally:
+            side, side_exc = await silent_task
+            for result in side.results:
+                if unreported(suite, [result['test_id']]):
+                    suite.record(result['test_id'], {k: v for k, v in result.items() if k != 'test_id'})
+            suite.components |= side.components
+        if side_exc is not None:
+            raise side_exc
+
     async def execute(sid, target, stub_base=None, own=False):
         report = empty_report(sid, target)
         aborted = False
         suite = None
+        silent_task = None
         current_ids = []
         try:
             async with client(target) as c:
@@ -199,11 +233,13 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
                 suite.stub_base = stub_base
                 report['results'] = suite.results  # Checks record into the report as they finish.
                 suite.components.add('session_control')  # Target preparation already succeeded.
+                if type(suite).ac21 is Suite.ac21:  # A suite that replaces AC-21 (in tests) runs it as written.
+                    silent_task = asyncio.create_task(isolated_silent_check(c, sid, stub_base))
                 for method, acs, ids in plan():
                     current_ids = ids
                     suite.acs.update(acs)
                     try:
-                        await getattr(suite, method)()
+                        await run_case(suite, method, silent_task)
                     except Exception as exc:
                         # Raised outside any check (shared setup, or a whole-case skip): it decides
                         # every check of this case that has not reported yet.
@@ -246,6 +282,8 @@ def build_tester(store, client_factory=None, suite_factory=Suite):
                                           'message': 'Tester aborted while evaluating this check.'})
             logger.exception('Suite aborted for session %s', sid)
         finally:
+            if silent_task is not None and not silent_task.done():
+                silent_task.cancel()
             if suite is not None:
                 report['coverage']['component']['covered'] = len(suite.components)
                 report['coverage']['system']['covered'] = len(suite.acs)

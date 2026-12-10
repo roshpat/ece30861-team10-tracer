@@ -327,3 +327,21 @@ def test_suite_refuses_to_run_without_assertions(tmp_path, monkeypatch):
         validate_report(report)
         # Nothing ran, so nothing may be reported as a pass.
         assert report['results'] and all(r['outcome'] == 'skip' for r in report['results'])
+
+
+def test_silent_llm_check_runs_in_its_own_target_session(client):
+    # AC-21's silent-LLM check waits ~60 s by design, so the tester overlaps it with the other cases
+    # in a dedicated target session instead of adding that minute to every run.
+    sid = client.post('/tester/test/setup', json={'target_url':'http://testserver/system'}).json()['session_id']
+    report = client.post('/tester/test/run', json={'session_id':sid}).json()
+    ids = [r['test_id'] for r in report['results']]
+    assert ids == [test_id for test_id, _, _ in cases()]  # Merged back in plan order, each once.
+    by_id = {r['test_id']: r for r in report['results']}
+    assert all(by_id[t]['outcome'] == 'pass' for t in ('T-AC21-error-stub', 'T-AC21-core-works-without-llm',
+                                                       'T-AC21-silent-stub'))
+    side = client.get('/system/test/report', params={'session_id': sid + '-ac21'})
+    assert side.status_code == 200  # The dedicated session exists on the target...
+    main = client.get(f'/system/test/report/{sid}', headers={'X-Test-Run': sid, 'X-User-Id': 'u',
+                                                             'X-User-Role': 'DisclosureApprover'}).json()
+    # ...and the main session's LLM setting was never pointed at the silent stub (it is restored to the default).
+    assert not main['run']['llm_base_url'].endswith('/silent')
