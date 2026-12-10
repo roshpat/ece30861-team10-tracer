@@ -72,6 +72,17 @@ python scripts/time_suite.py --target-url http://127.0.0.1:8000/system
 It prints seconds, HTTP requests and seconds per request for each case, and saves
 `test-results/case-timings.json`. The AC-21 silent-LLM check alone waits about 60 s by design.
 
+For the human draft reviews (AC-09, AC-16 to AC-18), generate drafts for the synthetic
+scenarios in `fixtures/draft_scenarios.json` and a scoring sheet with empty reviewer columns:
+
+```bash
+python scripts/export_drafts.py --target-url https://tracer-team10.vercel.app/system --count 10
+```
+
+It writes `test-results/draft-review/drafts.json` and `scoring-sheet.csv` (one row per draft
+element, with its citations, the cited evidence and any sensitive-detail flags). Use `--count 20`
+for the AC-09 materiality review. Each draft calls the target's LLM once.
+
 ## Supported behavior
 
 - Isolated test sessions with a controlled test clock.
