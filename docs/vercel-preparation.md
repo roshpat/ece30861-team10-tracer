@@ -78,10 +78,10 @@ python -m pytest tests/test_postgres.py -q
 
 The tester currently executes inside the run request. Its shielded asyncio task
 survives caller cancellation only while that instance remains alive; it is not a
-durable job queue. A hard termination can leave status `running` and report lookup
-409 indefinitely. Do not retry that session's run: preserve its partial report in
-the database and create a new session. Durable crash recovery remains an
-operational improvement to address before relying on unattended runs.
+durable job queue. If the platform kills the function mid-run, the session stays
+`running` until a report lookup after `TRACER_STALE_RUN_SECONDS` (default 330)
+closes it as aborted, keeping the checks recorded before the kill. Do not retry
+that session's run; create a new session. See [the operations runbook](operations.md).
 
 References: https://vercel.com/docs/frameworks/backend/fastapi and
 https://vercel.com/docs/functions/configuring-functions/duration

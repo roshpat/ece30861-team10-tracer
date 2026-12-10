@@ -34,6 +34,7 @@ see [database and deployment configuration](docs/vercel-preparation.md).
 | Tester | `/tester` | `/tester/docs` |
 | Dashboard | `/dashboard?session_id=...` | Read-only HTML view of a session's incidents, due dates and flags |
 | Database health | `/health` | Returns 503 when storage is unavailable |
+| Metrics | `/metrics` | Availability, latency per operation, drafting and tester-run outcomes, database round trip ([operations runbook](docs/operations.md)) |
 
 Deployed services:
 
@@ -70,7 +71,8 @@ python scripts/time_suite.py --target-url http://127.0.0.1:8000/system
 ```
 
 It prints seconds, HTTP requests and seconds per request for each case, and saves
-`test-results/case-timings.json`. The AC-21 silent-LLM check alone waits about 60 s by design.
+`test-results/case-timings.json`. The AC-21 silent-LLM check waits about 60 s by design, so the
+tester runs it in its own target session (`<session>-ac21`) alongside the other cases.
 
 For the human draft reviews (AC-09, AC-16 to AC-18), generate drafts for the synthetic
 scenarios in `fixtures/draft_scenarios.json` and a scoring sheet with empty reviewer columns:

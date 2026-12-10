@@ -1,4 +1,5 @@
 import os
+import time
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -6,6 +7,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from . import RELEASE_VERSION
 from .dashboard import build_dashboard
+from .metrics import Metrics, MetricsMiddleware
 from .store import Store
 from .system import build_system
 from .tester import build_tester
@@ -47,7 +49,7 @@ evidence citations, and an append-only audit trail (SEC Form 8-K Item 1.05).</p>
 <li><a href="system/docs">System API docs</a> &mdash; base URL <code>/system</code></li>
 <li><a href="tester/docs">Tester API docs</a> &mdash; base URL <code>/tester</code></li>
 <li><a href="dashboard">Incident dashboard</a> &mdash; deadlines and flags per test session</li>
-<li><a href="health">Health check</a></li>
+<li><a href="health">Health check</a> and <a href="metrics">metrics</a></li>
 </ul>
 <p>System operations need the <code>X-Test-Run</code>, <code>X-User-Id</code> and
 <code>X-User-Role</code> headers; start a session with <code>POST /system/test/setup</code>.</p>
@@ -64,6 +66,8 @@ def create_app(db_path=None, client_factory=None, suite_factory=None, llm_client
     store = Store(database)
     app = FastAPI(title='Tracer Phase 6', version=RELEASE_VERSION)
     app.state.store = store
+    metrics = app.state.metrics = Metrics()
+    app.add_middleware(MetricsMiddleware, metrics=metrics)
     system = build_system(store, llm_client_factory)
     options = {'client_factory': client_factory}
     if suite_factory:
@@ -98,6 +102,21 @@ def create_app(db_path=None, client_factory=None, suite_factory=None, llm_client
         except Exception:
             return JSONResponse({'status': 'unavailable', 'database': 'unavailable'}, status_code=503)
         return {'status': 'ok', 'phase': 6}
+
+    @app.get('/metrics')
+    async def metrics_view():
+        """Health and usage of this instance: availability, latency per operation, drafting and
+        tester-run outcomes, and database round-trip time. See docs/operations.md."""
+        start = time.perf_counter()
+        try:
+            store.check()
+            database = {'status': 'ok'}
+        except Exception:
+            database = {'status': 'unavailable'}
+        database['latency_ms'] = round((time.perf_counter() - start) * 1000, 1)
+        snapshot = metrics.snapshot()
+        snapshot['internal']['database'] = database
+        return {'service': 'Tracer', 'version': app.version, **snapshot}
 
     return app
 
