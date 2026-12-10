@@ -176,6 +176,7 @@ implemented.
 | `TRACER_STUB_SILENCE_SECONDS` | How long the tester's `silent` LLM stub waits; defaults to 75 |
 | `TRACER_OWN_SYSTEM_URLS` | Comma-separated system base URLs that count as our own for `coverage.model`; defaults to the tester's own host |
 | `TRACER_SUITE_TIMEOUT_SECONDS` | Suite timeout; defaults to 240. Vercel maxDuration is 300 seconds. Update any existing Vercel environment override to 240 and redeploy; the platform must support the configured function duration |
+| `TRACER_STALE_RUN_SECONDS` | Age after which a report lookup closes a tester run still marked running (its process was killed) as aborted, keeping the checks it recorded; defaults to 330 (Vercel's 300 s maxDuration plus 30) |
 
 The application is deployed on Vercel. Setup credentials belong only in the
 owner-operated database setup environment. See the
